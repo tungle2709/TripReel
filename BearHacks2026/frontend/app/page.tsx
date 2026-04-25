@@ -38,14 +38,16 @@ export default function HomePage() {
   };
 
   return (
-    <main className="relative w-screen h-screen overflow-hidden bg-dark-900">
-      {/* Full-screen map */}
-      <div className="absolute inset-0">
-        <MapView
-          locations={locations}
-          selectedId={selectedId}
-          onPinClick={selectLocation}
-        />
+    <main className="relative w-screen h-screen overflow-hidden bg-gradient-to-br from-blue-50 via-white to-purple-50">
+      {/* Centered map container with fixed size */}
+      <div className="absolute left-80 top-0 right-0 bottom-0 flex items-center justify-center p-8">
+        <div className="w-[800px] h-[600px] rounded-[40px] overflow-hidden shadow-2xl border-4 border-white">
+          <MapView
+            locations={locations}
+            selectedId={selectedId}
+            onPinClick={selectLocation}
+          />
+        </div>
       </div>
 
       {/* Left sidebar */}
