@@ -281,7 +281,7 @@ function selectLocation(index: number): void {
   const position = marker.getPosition();
   if (position) {
     map.panTo(position);
-    map.setZoom(15);
+    map.setZoom(17);
   }
 
   // Info window
@@ -296,6 +296,11 @@ function selectLocation(index: number): void {
     </div>
   `);
   infoWindow.open(map, marker);
+
+  // Update location name display at top left of map
+  const locationNameDisplay = getElement('location-name-display');
+  locationNameDisplay.textContent = name;
+  locationNameDisplay.classList.add('visible');
 
   // Load reviews for this location
   const location = currentLocations[index];
@@ -355,6 +360,10 @@ function clearMarkers(): void {
   markers = [];
   if (infoWindow) infoWindow.close();
   getElement('video-meta').style.display = 'none';
+  
+  // Hide location name display
+  const locationNameDisplay = getElement('location-name-display');
+  locationNameDisplay.classList.remove('visible');
 }
 
 function setLoading(loading: boolean, btn: HTMLButtonElement): void {
