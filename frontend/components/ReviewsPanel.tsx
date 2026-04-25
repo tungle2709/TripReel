@@ -1,0 +1,146 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+interface Location {
+  name: string;
+  city?: string;
+  formatted_address?: string;
+  latitude?: number;
+  longitude?: number;
+  mapped: boolean;
+}
+
+interface ReviewsPanelProps {
+  selectedLocation: Location | null;
+}
+
+interface Review {
+  author_name: string;
+  rating: number;
+  text: string;
+  relative_time_description: string;
+}
+
+interface PlaceResult {
+  name?: string;
+  rating?: number;
+  user_ratings_total?: number;
+  reviews?: Review[];
+}
+
+export default function ReviewsPanel({ selectedLocation }: ReviewsPanelProps) {
+  const [reviews, setReviews] = useState<PlaceResult | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!selectedLocation || !selectedLocation.latitude || !selectedLocation.longitude) {
+      setReviews(null);
+      return;
+    }
+
+    loadReviews(selectedLocation);
+  }, [selectedLocation]);
+
+  const loadReviews = async (location: Location) => {
+    if (typeof window === 'undefined' || !window.google) return;
+
+    setLoading(true);
+
+    const placesService = new google.maps.places.PlacesService(
+      document.createElement('div')
+    );
+
+    const request: google.maps.places.TextSearchRequest = {
+      location: new google.maps.LatLng(location.latitude!, location.longitude!),
+      radius: 50,
+      query: location.name,
+    };
+
+    placesService.textSearch(request, (results, status) => {
+      if (status === google.maps.places.PlacesServiceStatus.OK && results && results[0]) {
+        const placeId = results[0].place_id;
+        if (!placeId) {
+          setLoading(false);
+          return;
+        }
+
+        placesService.getDetails(
+          { placeId, fields: ['name', 'rating', 'reviews', 'user_ratings_total'] },
+          (place, detailStatus) => {
+            if (detailStatus === google.maps.places.PlacesServiceStatus.OK && place) {
+              setReviews(place);
+            }
+            setLoading(false);
+          }
+        );
+      } else {
+        setLoading(false);
+      }
+    });
+  };
+
+  return (
+    <div className="w-[360px] min-w-[200px] max-w-[600px] bg-white border-l border-gray-300 flex flex-col shadow-lg">
+      <div className="px-4 py-4 border-b border-gray-300 bg-gray-50">
+        <h2 className="text-base font-semibold text-gray-800 mb-1">Google Reviews</h2>
+        <div className="text-xs text-gray-600">Select a location to see reviews</div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-4">
+        {!selectedLocation ? (
+          <div className="no-reviews">
+            <div className="icon">⭐</div>
+            <div>Select a location on the map to view Google reviews</div>
+          </div>
+        ) : loading ? (
+          <div className="status-msg">
+            <div className="icon">⏳</div>
+            Loading reviews...
+          </div>
+        ) : !reviews || !reviews.reviews || reviews.reviews.length === 0 ? (
+          <div className="no-reviews">
+            <div className="icon">📝</div>
+            <div>No reviews available for this location</div>
+          </div>
+        ) : (
+          <>
+            {reviews.rating && (
+              <div className="p-3 bg-gray-50 rounded-lg mb-4">
+                <div className="text-2xl font-semibold text-gray-800 mb-1">
+                  {reviews.rating.toFixed(1)} ⭐
+                </div>
+                <div className="text-xs text-gray-600">
+                  {reviews.user_ratings_total || 0} reviews
+                </div>
+              </div>
+            )}
+
+            {reviews.reviews.slice(0, 5).map((review, index) => {
+              const initial = review.author_name?.charAt(0).toUpperCase() || '?';
+              const stars = Array.from({ length: 5 }, (_, i) => (
+                <span key={i} className={i < review.rating ? 'star' : 'star empty'}>
+                  ★
+                </span>
+              ));
+
+              return (
+                <div key={index} className="review-item">
+                  <div className="review-header">
+                    <div className="review-avatar">{initial}</div>
+                    <div className="flex-1">
+                      <div className="review-author-name">{review.author_name || 'Anonymous'}</div>
+                      <div className="review-date">{review.relative_time_description || ''}</div>
+                    </div>
+                  </div>
+                  <div className="review-rating">{stars}</div>
+                  <div className="review-text">{review.text || 'No review text'}</div>
+                </div>
+              );
+            })}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
