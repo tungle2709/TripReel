@@ -35,6 +35,8 @@ let map: google.maps.Map;
 let markers: google.maps.Marker[] = [];
 let infoWindow: google.maps.InfoWindow;
 let activeIndex: number | null = null;
+let currentLocations: Location[] = [];
+let placesService: google.maps.places.PlacesService;
 
 // DOM Elements
 const getElement = <T extends HTMLElement>(id: string): T => {
@@ -50,12 +52,15 @@ function initMap(): void {
     zoom: 2,
     mapTypeControl: false,
     streetViewControl: false,
-    fullscreenControl: true,
+    fullscreenControl: false,
   });
 
   infoWindow = new google.maps.InfoWindow();
+  placesService = new google.maps.places.PlacesService(map);
 
   setupListeners();
+  setupResizers();
+  setupFullscreen();
   loadHistory();
 }
 
@@ -167,6 +172,7 @@ function renderAnalysis(data: AnalysisData): void {
   }
 
   const locations = data.locations || [];
+  currentLocations = locations;
 
   if (locations.length === 0) {
     setLocationsList('<div class="status-msg"><div class="icon">📍</div>No locations were found in this video.</div>');
@@ -279,9 +285,9 @@ function selectLocation(index: number): void {
   }
 
   // Info window
-  const loc = document.querySelector<HTMLElement>(`.location-card[data-index="${index}"]`);
-  const name = loc?.querySelector('.location-name')?.textContent || '';
-  const addr = loc?.querySelector('.location-address')?.textContent || '';
+  const cardEl = document.querySelector<HTMLElement>(`.location-card[data-index="${index}"]`);
+  const name = cardEl?.querySelector('.location-name')?.textContent || '';
+  const addr = cardEl?.querySelector('.location-address')?.textContent || '';
 
   infoWindow.setContent(`
     <div style="font-family:Arial,sans-serif;max-width:220px">
@@ -290,6 +296,12 @@ function selectLocation(index: number): void {
     </div>
   `);
   infoWindow.open(map, marker);
+
+  // Load reviews for this location
+  const location = currentLocations[index];
+  if (location) {
+    loadReviews(location);
+  }
 }
 
 // History
@@ -366,7 +378,180 @@ function hideError(): void {
   getElement('error-banner').style.display = 'none';
 }
 
+// Resizable panels
+function setupResizers(): void {
+  const leftResizer = getElement('left-resizer');
+  const rightResizer = getElement('right-resizer');
+  const sidebar = document.querySelector('.sidebar') as HTMLElement;
+  const reviewsPanel = document.querySelector('.reviews-panel') as HTMLElement;
+
+  if (!sidebar || !reviewsPanel) return;
+
+  let isResizing = false;
+  let currentResizer: HTMLElement | null = null;
+
+  const startResize = (e: MouseEvent, resizer: HTMLElement, panel: HTMLElement, isLeft: boolean) => {
+    isResizing = true;
+    currentResizer = resizer;
+    resizer.classList.add('resizing');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const startX = e.clientX;
+    const startWidth = panel.offsetWidth;
+
+    const doResize = (e: MouseEvent) => {
+      if (!isResizing) return;
+      const delta = isLeft ? e.clientX - startX : startX - e.clientX;
+      const newWidth = Math.max(200, Math.min(600, startWidth + delta));
+      panel.style.width = `${newWidth}px`;
+    };
+
+    const stopResize = () => {
+      isResizing = false;
+      if (currentResizer) {
+        currentResizer.classList.remove('resizing');
+        currentResizer = null;
+      }
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      document.removeEventListener('mousemove', doResize);
+      document.removeEventListener('mouseup', stopResize);
+    };
+
+    document.addEventListener('mousemove', doResize);
+    document.addEventListener('mouseup', stopResize);
+  };
+
+  leftResizer.addEventListener('mousedown', (e) => startResize(e, leftResizer, sidebar, true));
+  rightResizer.addEventListener('mousedown', (e) => startResize(e, rightResizer, reviewsPanel, false));
+}
+
+// Fullscreen toggle
+function setupFullscreen(): void {
+  const fullscreenBtn = getElement<HTMLButtonElement>('fullscreen-btn');
+  const mapContainer = getElement<HTMLElement>('map-container');
+  const fullscreenIcon = getElement('fullscreen-icon');
+  const minimizeIcon = getElement('minimize-icon');
+
+  fullscreenBtn.addEventListener('click', () => {
+    const isFullscreen = mapContainer.classList.contains('fullscreen');
+    
+    if (isFullscreen) {
+      mapContainer.classList.remove('fullscreen');
+      fullscreenIcon.style.display = 'block';
+      minimizeIcon.style.display = 'none';
+    } else {
+      mapContainer.classList.add('fullscreen');
+      fullscreenIcon.style.display = 'none';
+      minimizeIcon.style.display = 'block';
+    }
+
+    // Trigger map resize
+    google.maps.event.trigger(map, 'resize');
+  });
+}
+
+// Load Google reviews for a location
+function loadReviews(location: Location): void {
+  const reviewsContent = getElement('reviews-content');
+  
+  if (!location.latitude || !location.longitude) {
+    reviewsContent.innerHTML = '<div class="no-reviews"><div class="icon">⚠️</div><div>Location coordinates not available</div></div>';
+    return;
+  }
+
+  reviewsContent.innerHTML = '<div class="status-msg"><div class="icon">⏳</div>Loading reviews...</div>';
+
+  const request: google.maps.places.TextSearchRequest = {
+    location: new google.maps.LatLng(location.latitude, location.longitude),
+    radius: 50,
+    query: location.name,
+  };
+
+  placesService.textSearch(request, (results, status) => {
+    if (status === google.maps.places.PlacesServiceStatus.OK && results && results[0]) {
+      const placeId = results[0].place_id;
+      if (!placeId) {
+        showNoReviews();
+        return;
+      }
+
+      placesService.getDetails(
+        { placeId, fields: ['name', 'rating', 'reviews', 'user_ratings_total'] },
+        (place, detailStatus) => {
+          if (detailStatus === google.maps.places.PlacesServiceStatus.OK && place) {
+            displayReviews(place);
+          } else {
+            showNoReviews();
+          }
+        }
+      );
+    } else {
+      showNoReviews();
+    }
+  });
+}
+
+function displayReviews(place: google.maps.places.PlaceResult): void {
+  const reviewsContent = getElement('reviews-content');
+  const reviews = place.reviews || [];
+
+  if (reviews.length === 0) {
+    showNoReviews();
+    return;
+  }
+
+  let html = '';
+  
+  if (place.rating) {
+    html += `
+      <div style="padding: 12px; background: #f8f9fa; border-radius: 8px; margin-bottom: 16px;">
+        <div style="font-size: 24px; font-weight: 600; color: #202124; margin-bottom: 4px;">${place.rating.toFixed(1)} ⭐</div>
+        <div style="font-size: 12px; color: #5f6368;">${place.user_ratings_total || 0} reviews</div>
+      </div>
+    `;
+  }
+
+  reviews.slice(0, 5).forEach(review => {
+    const initial = review.author_name?.charAt(0).toUpperCase() || '?';
+    const rating = review.rating || 0;
+    const stars = Array.from({ length: 5 }, (_, i) => 
+      `<span class="star${i < rating ? '' : ' empty'}">★</span>`
+    ).join('');
+    
+    const relativeTime = review.relative_time_description || '';
+    
+    html += `
+      <div class="review-item">
+        <div class="review-header">
+          <div class="review-avatar">${initial}</div>
+          <div class="review-author">
+            <div class="review-author-name">${review.author_name || 'Anonymous'}</div>
+            <div class="review-date">${relativeTime}</div>
+          </div>
+        </div>
+        <div class="review-rating">${stars}</div>
+        <div class="review-text">${review.text || 'No review text'}</div>
+      </div>
+    `;
+  });
+
+  reviewsContent.innerHTML = html;
+}
+
+function showNoReviews(): void {
+  const reviewsContent = getElement('reviews-content');
+  reviewsContent.innerHTML = '<div class="no-reviews"><div class="icon">📝</div><div>No reviews available for this location</div></div>';
+}
+
 // Expose initMap to global scope for Google Maps callback
+// Override any placeholder and ensure it's available
 (window as any).initMap = initMap;
+
+// If Google Maps is already loaded, initialize immediately
+if (typeof google !== 'undefined' && google.maps) {
+  initMap();
+}
 
 export {}; // Make this file a module
