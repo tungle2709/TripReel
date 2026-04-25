@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Environment variables
+.env
+
+# GCP Credentials
+gcp-credentials.json
+.gcp-credentials.json
+*.json
+
+# Temporary files
+/tmp
+*.tmp
+
+# Logs
+logs/
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db

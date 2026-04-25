@@ -1,0 +1,199 @@
+import 'dotenv/config';
+import express from 'express';
+import cors from 'cors';
+import database from './config/database.js';
+import rapidAPIService from './services/rapidapi.service.js';
+import analysisService from './services/analysis.service.js';
+import videoDownloadService from './services/video-download.service.js';
+import gcpAIAgentService from './services/gcp-ai-agent.service.js';
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+// Connect to MongoDB
+await database.connect();
+
+// Middleware
+app.use(cors());
+app.use(express.json());
+
+// Health check endpoint
+app.get('/health', (req, res) => {
+  const dbStatus = database.getStatus();
+  res.json({ 
+    status: 'ok', 
+    service: 'TikTok Travel Analyzer Backend',
+    database: dbStatus
+  });
+});
+
+// Test endpoint for RapidAPI service (with MongoDB save)
+app.post('/api/test-rapidapi', async (req, res) => {
+  try {
+    const { tiktok_url } = req.body;
+
+    if (!tiktok_url) {
+      return res.status(400).json({
+        success: false,
+        error: 'MISSING_URL',
+        message: 'tiktok_url is required in request body'
+      });
+    }
+
+    console.log(`[API] Testing RapidAPI with URL: ${tiktok_url}`);
+
+    // Fetch video info from RapidAPI
+    const videoInfo = await rapidAPIService.fetchVideoInfo(tiktok_url);
+
+    // Save to MongoDB (if connected)
+    let savedAnalysis = null;
+    if (database.isConnected) {
+      try {
+        savedAnalysis = await analysisService.saveRapidAPIResponse(tiktok_url, videoInfo);
+        console.log('[API] Saved to MongoDB:', savedAnalysis._id);
+      } catch (dbError) {
+        console.warn('[API] Failed to save to MongoDB:', dbError.message);
+        // Continue without saving (graceful degradation)
+      }
+    } else {
+      console.warn('[API] MongoDB not connected, skipping save');
+    }
+
+    res.json({
+      success: true,
+      data: videoInfo,
+      saved: savedAnalysis ? {
+        _id: savedAnalysis._id,
+        cached: savedAnalysis.cached || false
+      } : null
+    });
+
+  } catch (error) {
+    console.error('[API] Error:', error.message);
+
+    res.status(error.statusCode || 500).json({
+      success: false,
+      error: error.code || 'INTERNAL_ERROR',
+      message: error.message
+    });
+  }
+});
+
+// Get all analyses
+app.get('/api/analyses', async (req, res) => {
+  try {
+    if (!database.isConnected) {
+      return res.status(503).json({
+        success: false,
+        error: 'DATABASE_UNAVAILABLE',
+        message: 'Database is not connected'
+      });
+    }
+
+    const { limit, skip } = req.query;
+    const result = await analysisService.getAllAnalyses({
+      limit: limit ? parseInt(limit) : 50,
+      skip: skip ? parseInt(skip) : 0
+    });
+
+    res.json(result);
+
+  } catch (error) {
+    console.error('[API] Error fetching analyses:', error.message);
+    res.status(500).json({
+      success: false,
+      error: 'FETCH_ERROR',
+      message: error.message
+    });
+  }
+});
+
+// Get analysis by ID
+app.get('/api/analyses/:id', async (req, res) => {
+  try {
+    if (!database.isConnected) {
+      return res.status(503).json({
+        success: false,
+        error: 'DATABASE_UNAVAILABLE',
+        message: 'Database is not connected'
+      });
+    }
+
+    const result = await analysisService.getAnalysisById(req.params.id);
+    res.json(result);
+
+  } catch (error) {
+    console.error('[API] Error fetching analysis:', error.message);
+    res.status(error.statusCode || 500).json({
+      success: false,
+      error: error.code || 'FETCH_ERROR',
+      message: error.message
+    });
+  }
+});
+
+// Test endpoint for video download + AI analysis (Tasks 5 & 6)
+app.post('/api/test-ai-analysis', async (req, res) => {
+  try {
+    const { tiktok_url } = req.body;
+
+    if (!tiktok_url) {
+      return res.status(400).json({
+        success: false,
+        error: 'MISSING_URL',
+        message: 'tiktok_url is required in request body'
+      });
+    }
+
+    console.log(`[API] Testing AI analysis with URL: ${tiktok_url}`);
+
+    // Step 1: Fetch video info from RapidAPI
+    console.log('[API] Step 1: Fetching video info from RapidAPI...');
+    const videoInfo = await rapidAPIService.fetchVideoInfo(tiktok_url);
+
+    // Step 2: Download video and analyze with Gemini AI
+    console.log('[API] Step 2: Downloading video and analyzing with Gemini...');
+    const aiResult = await videoDownloadService.downloadAndProcess(
+      videoInfo.videoUrl,
+      async (filepath) => {
+        return await gcpAIAgentService.analyzeVideo(filepath, videoInfo.caption, tiktok_url);
+      }
+    );
+
+    console.log('[API] AI Analysis complete:', aiResult);
+
+    res.json({
+      success: true,
+      video_info: {
+        author: videoInfo.author,
+        caption: videoInfo.caption
+      },
+      ai_analysis: aiResult
+    });
+
+  } catch (error) {
+    console.error('[API] Error:', error.message);
+
+    res.status(error.statusCode || 500).json({
+      success: false,
+      error: error.code || 'INTERNAL_ERROR',
+      message: error.message
+    });
+  }
+});
+
+// Start server
+app.listen(PORT, () => {
+  console.log(`🚀 Server running on http://localhost:${PORT}`);
+  console.log(`📝 Test RapidAPI: POST http://localhost:${PORT}/api/test-rapidapi`);
+  console.log(`🤖 Test AI Analysis: POST http://localhost:${PORT}/api/test-ai-analysis`);
+  console.log(`📊 Get analyses: GET http://localhost:${PORT}/api/analyses`);
+  console.log(`💚 Health check: GET http://localhost:${PORT}/health`);
+});
+
+// Graceful shutdown
+process.on('SIGINT', async () => {
+  console.log('\n🛑 Shutting down gracefully...');
+  await database.disconnect();
+  process.exit(0);
+});
