@@ -1,0 +1,76 @@
+🛠️ The Final Tech Stack
+The Orchestration & Frontend
+
+Framework: Next.js (TypeScript).
+
+Deployment: Vercel (for the frontend UI) and GCP Cloud Run (for the backend API route if Vercel's serverless timeout limits are too strict for video processing).
+
+Database: Google Cloud Firestore (Real-time NoSQL, perfect for instantly dropping pins on the frontend map).
+
+The AI Fleet (Google Cloud Platform)
+
+Master Agent: gemini-3.0-flash (via Google Gen AI SDK + File API for multimodal video analysis).
+
+Critic Worker: gemini-3.0-flash (equipped with the native googleSearch tool for live internet grounding).
+
+Mapper Worker: Google Maps Places API (Text Search endpoint for exact coordinates—no AI required).
+
+The Ingestion Layer
+
+Scraper: RapidAPI "TikTok No Watermark" endpoint (bypasses bot-blockers, returns raw CDN .mp4 link and creator text).
+
+⚙️ The Implementation Blueprint (The Code Flow)
+Here is the exact structural flow of your app/api/process-video/route.ts file.
+
+Step 1: The Delivery Driver (Ingestion)
+Receive Request: Frontend sends { url: "tiktok.com/..." }.
+
+Fetch Metadata: Backend calls RapidAPI and extracts the video[0] CDN link and description[0].
+
+Buffer to /tmp: Backend fetches the CDN link, converts it to an ArrayBuffer, and writes tiktok-temp.mp4 to the serverless /tmp directory.
+
+Upload to Gemini: Backend uses GoogleAIFileManager.uploadFile(), waits for state === ACTIVE, and immediately runs fs.unlink() to delete the local file and save RAM.
+
+Step 2: The Master Gatekeeper
+Invoke Model: Backend calls gemini-3.0-flash.
+
+Pass Context: Passes the uploaded video URI and the text description.
+
+Execute Prompt: "Is this a valid travel video? If yes, extract places to JSON."
+
+Validate: Code checks if (!masterData.is_valid) return { error: "Not a travel video" }.
+
+Step 3: The Parallel Muscle (Promise.all)
+For each location in masterData.locations, map an asynchronous function:
+
+TypeScript
+const enrichedLocations = await Promise.all(
+  masterData.locations.map(async (loc) => {
+    
+    // Fire both workers at the exact same time
+    const [mapperRes, criticRes] = await Promise.all([
+      
+      // WORKER 1: Pure Google Maps REST Call
+      fetch(`https://maps.googleapis.com/maps/api/place/textsearch/json?query=${loc.name}+${loc.city}&key=${MAPS_KEY}`).then(res => res.json()),
+      
+      // WORKER 2: Gemini 3 Flash with Native Search
+      searchModel.generateContent(`Use Google Search to find reviews and menu prices for ${loc.name} in ${loc.city}. Return JSON with budget_estimate and review_summary.`)
+    ]);
+
+    // Format the return object for this specific location
+    return {
+      name: loc.name,
+      notes: loc.notes, // From Master
+      coordinates: mapperRes.results[0].geometry.location, // From Worker 1
+      address: mapperRes.results[0].formatted_address, // From Worker 1
+      budget: JSON.parse(criticRes.response.text()).budget_estimate, // From Worker 2
+      consensus: JSON.parse(criticRes.response.text()).review_summary // From Worker 2
+    };
+  })
+);
+Step 4: The Database Write
+Backend connects to Firestore using firebase-admin.
+
+Executes a batch write: db.collection('destinations').add(enrichedLocations).
+
+Returns HTTP 200 OK to the frontend.
