@@ -167,8 +167,8 @@ const server = http.createServer(async (req, res) => {
     send(res, 404, { success: false, error: 'NOT_FOUND', message: 'Route not found' });
 });
 
-server.listen(3000, () => {
-    console.log('Γ£à  Mock API server running at http://localhost:3000');
-    console.log('   POST /api/analyze-video  ΓÇö returns mock Paris locations (2s delay)');
-    console.log('   GET  /api/analyses       ΓÇö returns 2 mock history entries');
+server.listen(3001, () => {
+    console.log('🚀 Mock API server running at http://localhost:3001');
+    console.log('   POST /api/analyze-video  — returns mock Paris locations (2s delay)');
+    console.log('   GET  /api/analyses       — returns 2 mock history entries');
 });
