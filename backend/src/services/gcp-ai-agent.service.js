@@ -1,6 +1,7 @@
 import { GoogleAuth } from 'google-auth-library';
 import axios from 'axios';
 import fs from 'fs';
+import path from 'path';
 
 /**
  * GCP AI Agent Service - Real Vertex AI Reasoning Engine Integration
@@ -14,6 +15,12 @@ class GCPAIAgentService {
     this.reasoningEngineId = process.env.GCP_REASONING_ENGINE_ID;
     this.userId = process.env.GCP_AGENT_USER_ID || 'tiktok-travel-analyzer';
     this.timeoutMs = Number.parseInt(process.env.GCP_AGENT_TIMEOUT_MS || '', 10) || 180000;
+    this.maxInlineVideoBytes = Number.parseInt(process.env.GCP_AGENT_MAX_INLINE_VIDEO_BYTES || '', 10) || 7 * 1024 * 1024;
+    this.gcsBucket = this.normalizeBucketName(
+      process.env.GCP_STORAGE_BUCKET ||
+      process.env.GCP_VERTEX_STAGING_BUCKET ||
+      process.env.GCS_BUCKET
+    );
     
     if (!this.projectId || !this.location || !this.reasoningEngineId) {
       throw new Error('Missing required GCP configuration: GCP_PROJECT_ID, GCP_LOCATION, or GCP_REASONING_ENGINE_ID');
@@ -74,6 +81,82 @@ class GCPAIAgentService {
     );
 
     return this.parseStreamEvents(response.data);
+  }
+
+  /**
+   * Upload a larger video to GCS so Agent Engine can consume it as fileData.
+   * @param {string} videoFilepath - Local video path
+   * @returns {Promise<Object>} Uploaded object metadata
+   */
+  async uploadVideoToGCS(videoFilepath) {
+    if (!this.gcsBucket) {
+      throw new Error('GCP_STORAGE_BUCKET or GCP_VERTEX_STAGING_BUCKET is required for videos larger than the inline request limit');
+    }
+
+    const accessToken = await this.getAccessToken();
+    const objectName = [
+      'tiktok-travel-analyzer',
+      `${Date.now()}-${path.basename(videoFilepath).replace(/[^A-Za-z0-9._-]/g, '_')}`
+    ].join('/');
+    const uploadUrl = `https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(this.gcsBucket)}/o`;
+    const videoBuffer = fs.readFileSync(videoFilepath);
+
+    console.log(`[GCP AI Agent] Uploading video to gs://${this.gcsBucket}/${objectName}`);
+
+    await axios.post(uploadUrl, videoBuffer, {
+      params: {
+        uploadType: 'media',
+        name: objectName
+      },
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+        'Content-Type': 'video/mp4'
+      },
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+      timeout: 120000
+    });
+
+    return {
+      bucket: this.gcsBucket,
+      objectName,
+      gcsUri: `gs://${this.gcsBucket}/${objectName}`
+    };
+  }
+
+  /**
+   * Best-effort cleanup for temporary GCS video uploads.
+   * @param {Object|null} uploadedObject - Uploaded object metadata
+   */
+  async cleanupGCSObject(uploadedObject) {
+    if (!uploadedObject) {
+      return;
+    }
+
+    try {
+      const accessToken = await this.getAccessToken();
+      const deleteUrl = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(uploadedObject.bucket)}/o/${encodeURIComponent(uploadedObject.objectName)}`;
+
+      await axios.delete(deleteUrl, {
+        headers: {
+          'Authorization': `Bearer ${accessToken}`
+        },
+        timeout: 30000
+      });
+
+      console.log(`[GCP AI Agent] Deleted temporary GCS object: ${uploadedObject.gcsUri}`);
+    } catch (error) {
+      console.warn(`[GCP AI Agent] Failed to delete temporary GCS object ${uploadedObject.gcsUri}: ${error.message}`);
+    }
+  }
+
+  /**
+   * Normalize bucket names whether provided as "bucket-name" or "gs://bucket-name".
+   * @param {string} bucketName - Bucket setting
+   * @returns {string} Normalized bucket name
+   */
+  normalizeBucketName(bucketName) {
+    return String(bucketName || '').replace(/^gs:\/\//, '').replace(/\/$/, '');
   }
 
   /**
@@ -142,12 +225,12 @@ class GCPAIAgentService {
 
   /**
    * Build the multimodal ADK Content message expected by async_stream_query.
-   * @param {string} videoBase64 - Base64-encoded MP4 video
+   * @param {string|Object} videoReference - Base64 string or { fileUri } / { gcsUri }
    * @param {string} caption - TikTok caption
    * @param {string|null} videoUrl - Original TikTok URL
    * @returns {Object} ADK Content object
    */
-  buildVideoAnalysisMessage(videoBase64, caption, videoUrl) {
+  buildVideoAnalysisMessage(videoReference, caption, videoUrl) {
     const prompt = [
       'Analyze this TikTok travel video and extract travel recommendations.',
       '',
@@ -158,16 +241,25 @@ class GCPAIAgentService {
       '{"is_valid": boolean, "reason": string, "locations": [{"name": string, "city": string, "notes": string}]}'
     ].join('\n');
 
+    const mediaPart = typeof videoReference === 'string'
+      ? {
+        inlineData: {
+          mimeType: 'video/mp4',
+          data: videoReference
+        }
+      }
+      : {
+        fileData: {
+          mimeType: 'video/mp4',
+          fileUri: videoReference.fileUri || videoReference.gcsUri
+        }
+      };
+
     return {
       role: 'user',
       parts: [
         { text: prompt },
-        {
-          inlineData: {
-            mimeType: 'video/mp4',
-            data: videoBase64
-          }
-        }
+        mediaPart
       ]
     };
   }
@@ -178,6 +270,11 @@ class GCPAIAgentService {
    * @returns {Object} Normalized analysis result
    */
   parseAnalysisFromEvents(events) {
+    const errorEvent = events.find((event) => event?.code || event?.error_code || event?.errorMessage || event?.message);
+    if (errorEvent) {
+      throw new Error(`AI agent error: ${errorEvent.message || errorEvent.errorMessage || errorEvent.error_code || errorEvent.code}`);
+    }
+
     const directResult = this.findAnalysisObject(events);
     if (directResult) {
       return this.normalizeAnalysisResult(directResult);
@@ -292,11 +389,12 @@ class GCPAIAgentService {
    * Analyze travel video using Vertex AI Reasoning Engine
    * @param {string} videoFilepath - Path to downloaded video file
    * @param {string} caption - Video caption from TikTok
-   * @param {string} videoUrl - Original video URL (optional)
+   * @param {string} tiktokUrl - Original TikTok URL (optional)
+   * @param {string} sourceVideoUrl - Downloadable source video URL (optional)
    * @returns {Promise<Object>} Analysis result with is_valid and locations
    * @throws {Error} If analysis fails
    */
-  async analyzeVideo(videoFilepath, caption, videoUrl = null) {
+  async analyzeVideo(videoFilepath, caption, tiktokUrl = null, sourceVideoUrl = null) {
     try {
       console.log('[GCP AI Agent] Starting video analysis...');
       console.log('[GCP AI Agent] Caption:', caption);
@@ -309,20 +407,37 @@ class GCPAIAgentService {
       const videoSize = fs.statSync(videoFilepath).size;
       console.log('[GCP AI Agent] Video file size:', (videoSize / 1024 / 1024).toFixed(2), 'MB');
 
-      // Read video file and convert to base64
-      const videoBuffer = fs.readFileSync(videoFilepath);
-      const videoBase64 = videoBuffer.toString('base64');
-      console.log('[GCP AI Agent] Video encoded to base64');
+      let uploadedObject = null;
 
-      const message = this.buildVideoAnalysisMessage(videoBase64, caption, videoUrl);
-      const events = await this.queryAgent(message);
-      console.log(`[GCP AI Agent] Response received with ${events.length} event(s)`);
+      try {
+        let message;
 
-      const result = this.parseAnalysisFromEvents(events);
+        if (videoSize > this.maxInlineVideoBytes) {
+          if (sourceVideoUrl) {
+            console.log('[GCP AI Agent] Video exceeds inline limit, using source URL as fileData');
+            message = this.buildVideoAnalysisMessage({ fileUri: sourceVideoUrl }, caption, tiktokUrl);
+          } else {
+            uploadedObject = await this.uploadVideoToGCS(videoFilepath);
+            message = this.buildVideoAnalysisMessage({ gcsUri: uploadedObject.gcsUri }, caption, tiktokUrl);
+          }
+        } else {
+          const videoBuffer = fs.readFileSync(videoFilepath);
+          const videoBase64 = videoBuffer.toString('base64');
+          console.log('[GCP AI Agent] Video encoded to base64');
+          message = this.buildVideoAnalysisMessage(videoBase64, caption, tiktokUrl);
+        }
 
-      console.log(`[GCP AI Agent] Analysis complete. Valid: ${result.is_valid}, Locations: ${result.locations?.length || 0}`);
+        const events = await this.queryAgent(message);
+        console.log(`[GCP AI Agent] Response received with ${events.length} event(s)`);
 
-      return result;
+        const result = this.parseAnalysisFromEvents(events);
+
+        console.log(`[GCP AI Agent] Analysis complete. Valid: ${result.is_valid}, Locations: ${result.locations?.length || 0}`);
+
+        return result;
+      } finally {
+        await this.cleanupGCSObject(uploadedObject);
+      }
 
     } catch (error) {
       console.error('[GCP AI Agent] Error:', error.message);

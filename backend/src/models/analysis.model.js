@@ -21,6 +21,10 @@ const locationSchema = new mongoose.Schema({
     type: String,
     required: false
   },
+  notes: {
+    type: String,
+    required: false
+  },
   mapped: {
     type: Boolean,
     required: true,
@@ -52,6 +56,10 @@ const analysisSchema = new mongoose.Schema({
     type: Boolean,
     required: true,
     default: false
+  },
+  reason: {
+    type: String,
+    required: false
   },
   locations: [locationSchema],
   

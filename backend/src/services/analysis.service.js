@@ -137,6 +137,7 @@ class AnalysisService {
         { tiktok_url: tiktokUrl },
         {
           is_valid: aiResults.is_valid,
+          reason: aiResults.reason,
           locations: aiResults.locations || []
         },
         { new: true }

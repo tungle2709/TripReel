@@ -151,16 +151,46 @@ app.post('/api/test-ai-analysis', async (req, res) => {
     console.log('[API] Step 1: Fetching video info from RapidAPI...');
     const videoInfo = await rapidAPIService.fetchVideoInfo(tiktok_url);
 
+    let savedAnalysis = null;
+    if (database.isConnected) {
+      savedAnalysis = await analysisService.saveRapidAPIResponse(tiktok_url, videoInfo);
+
+      if (savedAnalysis.cached && (savedAnalysis.reason || savedAnalysis.locations?.length > 0)) {
+        console.log('[API] Returning cached AI analysis');
+        return res.json({
+          success: true,
+          cached: true,
+          video_info: {
+            author: savedAnalysis.author,
+            caption: savedAnalysis.caption
+          },
+          ai_analysis: {
+            is_valid: savedAnalysis.is_valid,
+            reason: savedAnalysis.reason,
+            locations: savedAnalysis.locations
+          },
+          saved: {
+            _id: savedAnalysis._id,
+            cached: true
+          }
+        });
+      }
+    }
+
     // Step 2: Download video and analyze with Gemini AI
     console.log('[API] Step 2: Downloading video and analyzing with Gemini...');
     const aiResult = await videoDownloadService.downloadAndProcess(
       videoInfo.videoUrl,
       async (filepath) => {
-        return await gcpAIAgentService.analyzeVideo(filepath, videoInfo.caption, tiktok_url);
+        return await gcpAIAgentService.analyzeVideo(filepath, videoInfo.caption, tiktok_url, videoInfo.videoUrl);
       }
     );
 
     console.log('[API] AI Analysis complete:', aiResult);
+
+    if (database.isConnected) {
+      savedAnalysis = await analysisService.updateWithAIResults(tiktok_url, aiResult);
+    }
 
     res.json({
       success: true,
@@ -168,7 +198,11 @@ app.post('/api/test-ai-analysis', async (req, res) => {
         author: videoInfo.author,
         caption: videoInfo.caption
       },
-      ai_analysis: aiResult
+      ai_analysis: aiResult,
+      saved: savedAnalysis ? {
+        _id: savedAnalysis._id,
+        cached: false
+      } : null
     });
 
   } catch (error) {
