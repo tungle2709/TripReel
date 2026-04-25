@@ -442,6 +442,32 @@
             right: 70px;
         }
 
+        /* Location Name Display */
+        .location-name-display {
+            position: absolute;
+            top: 52px;
+            left: 52px;
+            background: #fff;
+            padding: 12px 18px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+            font-size: 15px;
+            font-weight: 600;
+            color: #202124;
+            display: none;
+            max-width: 300px;
+            z-index: 10;
+        }
+
+        .location-name-display.visible {
+            display: block;
+        }
+
+        .map-container.fullscreen .location-name-display {
+            top: 20px;
+            left: 20px;
+        }
+
         /* Spinner */
         .spinner {
             display: inline-block;
@@ -624,6 +650,7 @@
                 <path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/>
             </svg>
         </button>
+        <div class="location-name-display" id="location-name-display"></div>
         <div id="map"></div>
         <div class="map-type-controls">
             <button class="map-type-btn active" data-type="roadmap">Map</button>
