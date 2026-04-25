@@ -81,17 +81,56 @@
             display: flex;
             flex: 1;
             overflow: hidden;
+            position: relative;
         }
 
         /* Sidebar */
         .sidebar {
             width: 360px;
-            min-width: 360px;
+            min-width: 200px;
+            max-width: 600px;
             background: #fff;
             border-right: 1px solid #dadce0;
             display: flex;
             flex-direction: column;
             overflow: hidden;
+            position: relative;
+        }
+
+        /* Resizer */
+        .resizer {
+            width: 4px;
+            background: transparent;
+            cursor: col-resize;
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            right: 0;
+            z-index: 10;
+            transition: background 0.2s;
+        }
+
+        .resizer:hover,
+        .resizer.resizing {
+            background: #1a73e8;
+        }
+
+        /* Reviews Panel */
+        .reviews-panel {
+            width: 360px;
+            min-width: 200px;
+            max-width: 600px;
+            background: #fff;
+            border-left: 1px solid #dadce0;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .reviews-panel .resizer {
+            left: 0;
+            right: auto;
         }
 
         .tabs {
@@ -301,6 +340,18 @@
         .map-container {
             flex: 1;
             position: relative;
+            transition: all 0.3s ease;
+        }
+
+        .map-container.fullscreen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 1000;
+            width: 100vw !important;
+            height: 100vh !important;
         }
 
         #map { width: 100%; height: 100%; }
@@ -335,6 +386,44 @@
             font-weight: 600;
         }
 
+        /* Fullscreen Button */
+        .fullscreen-btn {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            background: #fff;
+            border: none;
+            border-radius: 4px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+            cursor: pointer;
+            padding: 10px;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.15s;
+            z-index: 10;
+        }
+
+        .fullscreen-btn:hover { background: #f1f3f4; }
+
+        .fullscreen-btn svg {
+            width: 20px;
+            height: 20px;
+            fill: #5f6368;
+        }
+
+        .map-container.fullscreen .fullscreen-btn {
+            top: 20px;
+            right: 20px;
+        }
+
+        .map-container.fullscreen .map-type-controls {
+            top: 20px;
+            right: 70px;
+        }
+
         /* Spinner */
         .spinner {
             display: inline-block;
@@ -350,10 +439,112 @@
 
         @keyframes spin { to { transform: rotate(360deg); } }
 
+        /* Reviews Panel Styles */
+        .reviews-header {
+            padding: 16px;
+            border-bottom: 1px solid #dadce0;
+            background: #f8f9fa;
+        }
+
+        .reviews-header h2 {
+            font-size: 16px;
+            font-weight: 600;
+            color: #202124;
+            margin-bottom: 4px;
+        }
+
+        .reviews-header .subtitle {
+            font-size: 12px;
+            color: #5f6368;
+        }
+
+        .reviews-content {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px;
+        }
+
+        .review-item {
+            padding: 14px;
+            border: 1px solid #dadce0;
+            border-radius: 8px;
+            margin-bottom: 12px;
+            background: #fff;
+        }
+
+        .review-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+
+        .review-avatar {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: #e8f0fe;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+            color: #1967d2;
+            font-size: 14px;
+        }
+
+        .review-author {
+            flex: 1;
+        }
+
+        .review-author-name {
+            font-size: 14px;
+            font-weight: 600;
+            color: #202124;
+        }
+
+        .review-date {
+            font-size: 11px;
+            color: #9aa0a6;
+        }
+
+        .review-rating {
+            display: flex;
+            gap: 2px;
+            margin-bottom: 8px;
+        }
+
+        .star {
+            color: #fbbc04;
+            font-size: 14px;
+        }
+
+        .star.empty {
+            color: #dadce0;
+        }
+
+        .review-text {
+            font-size: 13px;
+            color: #5f6368;
+            line-height: 1.5;
+        }
+
+        .no-reviews {
+            text-align: center;
+            padding: 48px 16px;
+            color: #9aa0a6;
+        }
+
+        .no-reviews .icon {
+            font-size: 48px;
+            margin-bottom: 12px;
+        }
+
         /* Responsive */
         @media (max-width: 768px) {
             .main-content { flex-direction: column; }
             .sidebar { width: 100%; min-width: unset; max-height: 45vh; }
+            .reviews-panel { display: none; }
+            .resizer { display: none; }
         }
     </style>
 </head>
@@ -375,6 +566,7 @@
 
 <div class="main-content">
     <div class="sidebar">
+        <div class="resizer" id="left-resizer"></div>
         <div class="tabs">
             <div class="tab active" data-tab="locations">Locations</div>
             <div class="tab" data-tab="history">History</div>
@@ -405,16 +597,44 @@
         </div>
     </div>
 
-    <div class="map-container">
+    <div class="map-container" id="map-container">
+        <button class="fullscreen-btn" id="fullscreen-btn" title="Toggle fullscreen">
+            <svg id="fullscreen-icon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/>
+            </svg>
+            <svg id="minimize-icon" style="display:none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                <path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/>
+            </svg>
+        </button>
         <div id="map"></div>
         <div class="map-type-controls">
             <button class="map-type-btn active" data-type="roadmap">Map</button>
             <button class="map-type-btn" data-type="satellite">Satellite</button>
         </div>
     </div>
+
+    <div class="reviews-panel" id="reviews-panel">
+        <div class="resizer" id="right-resizer"></div>
+        <div class="reviews-header">
+            <h2>Google Reviews</h2>
+            <div class="subtitle">Select a location to see reviews</div>
+        </div>
+        <div class="reviews-content" id="reviews-content">
+            <div class="no-reviews">
+                <div class="icon">⭐</div>
+                <div>Select a location on the map to view Google reviews</div>
+            </div>
+        </div>
+    </div>
 </div>
 
-<script src="app.ts" type="module"></script>
-<script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyD-FpV4ffwoXvcX_MNAbaSWAKHgUcV06nw&callback=initMap" async defer></script>
+<script type="module" src="app.ts"></script>
+<script>
+  // Ensure initMap is available globally before Google Maps loads
+  window.initMap = function() {
+    console.log('Google Maps callback triggered, waiting for module...');
+  };
+</script>
+<script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyD-FpV4ffwoXvcX_MNAbaSWAKHgUcV06nw&libraries=places&callback=initMap" async defer></script>
 </body>
 </html>
