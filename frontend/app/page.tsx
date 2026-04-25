@@ -30,6 +30,11 @@ interface AnalysisData {
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api';
 
+console.log('=== ENVIRONMENT CHECK ===');
+console.log('NEXT_PUBLIC_API_URL:', process.env.NEXT_PUBLIC_API_URL);
+console.log('API_BASE_URL:', API_BASE_URL);
+console.log('========================');
+
 export default function HomePage() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,8 +48,8 @@ export default function HomePage() {
 
   const loadHistory = async () => {
     try {
-      console.log('Loading history from:', `${API_BASE_URL}/analyses`);
-      const res = await fetch(`${API_BASE_URL}/analyses`);
+      console.log('Loading history from:', `${API_BASE_URL}/api/analyses`);
+      const res = await fetch(`${API_BASE_URL}/api/analyses`);
       console.log('History response status:', res.status);
       const data = await res.json();
       console.log('History data:', data);
@@ -61,9 +66,9 @@ export default function HomePage() {
 
     try {
       console.log('API_BASE_URL:', API_BASE_URL);
-      console.log('Fetching:', `${API_BASE_URL}/analyze-video`);
+      console.log('Fetching:', `${API_BASE_URL}/api/analyze-video`);
       
-      const res = await fetch(`${API_BASE_URL}/analyze-video`, {
+      const res = await fetch(`${API_BASE_URL}/api/analyze-video`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ tiktok_url: url }),
