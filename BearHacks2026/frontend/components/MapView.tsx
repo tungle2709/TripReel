@@ -55,8 +55,8 @@ function MapInner({ locations, selectedId, onPinClick }: Props) {
           title={loc.name}
         >
           <Pin
-            background={selectedId === loc.id ? "#00e5ff" : "#e040fb"}
-            borderColor={selectedId === loc.id ? "#00b8d4" : "#aa00ff"}
+            background={selectedId === loc.id ? "#4285f4" : "#ea4335"}
+            borderColor={selectedId === loc.id ? "#1a73e8" : "#c5221f"}
             glyphColor="#fff"
           />
         </AdvancedMarker>
@@ -68,7 +68,7 @@ function MapInner({ locations, selectedId, onPinClick }: Props) {
 export default function MapView(props: Props) {
   if (!MAPS_KEY) {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-dark-900 text-gray-500 text-sm">
+      <div className="w-full h-full flex items-center justify-center bg-gray-100 text-gray-600 text-sm">
         Google Maps API key not configured.
       </div>
     );

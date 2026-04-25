@@ -40,31 +40,31 @@ export default function UrlModal({ isOpen, onClose, onSubmit, error, isProcessin
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="bg-dark-800 border border-dark-600 rounded-2xl p-6 w-full max-w-md mx-4 shadow-2xl">
+      <div className="bg-white rounded-3xl p-8 w-full max-w-md mx-4 shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between mb-5">
+        <div className="flex items-center justify-between mb-6">
           <div>
-            <h2 className="text-white font-semibold text-base">Add TikTok Video</h2>
-            <p className="text-gray-400 text-xs mt-0.5">Paste a TikTok travel video URL to extract locations</p>
+            <h2 className="text-gray-900 font-semibold text-xl">Add TikTok Video</h2>
+            <p className="text-gray-600 text-sm mt-1">Paste a travel video URL to discover locations</p>
           </div>
           <button
             onClick={onClose}
-            className="text-gray-500 hover:text-white transition-colors p-1"
+            className="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-full hover:bg-gray-100"
             aria-label="Close"
           >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-5">
           <div>
-            <label htmlFor="tiktok-url" className="block text-xs text-gray-400 mb-1.5">
+            <label htmlFor="tiktok-url" className="block text-sm font-medium text-gray-700 mb-2">
               TikTok URL
             </label>
             <input
@@ -75,20 +75,25 @@ export default function UrlModal({ isOpen, onClose, onSubmit, error, isProcessin
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://www.tiktok.com/@user/video/..."
               className="
-                w-full bg-dark-700 border border-dark-600 rounded-lg px-3 py-2.5
-                text-sm text-white placeholder-gray-600
-                focus:outline-none focus:border-neon-cyan focus:ring-1 focus:ring-neon-cyan/30
-                transition-colors
+                w-full bg-gray-50 border border-gray-300 rounded-xl px-4 py-3
+                text-sm text-gray-900 placeholder-gray-400
+                focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20
+                transition-all
               "
             />
             {url && !isValid && (
-              <p className="text-xs text-red-400 mt-1.5">Please enter a valid TikTok URL</p>
+              <p className="text-sm text-red-500 mt-2 flex items-center gap-1">
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                Please enter a valid TikTok URL
+              </p>
             )}
           </div>
 
           {error && (
-            <div className="bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2">
-              <p className="text-xs text-red-400">{error}</p>
+            <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3">
+              <p className="text-sm text-red-600">{error}</p>
             </div>
           )}
 
@@ -96,21 +101,21 @@ export default function UrlModal({ isOpen, onClose, onSubmit, error, isProcessin
             type="submit"
             disabled={!isValid || isProcessing}
             className="
-              w-full py-2.5 rounded-lg font-medium text-sm
-              bg-gradient-to-r from-neon-pink to-neon-purple
+              w-full py-3 rounded-xl font-semibold text-base
+              bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500
               text-white
-              hover:opacity-90 active:opacity-80
-              disabled:opacity-40 disabled:cursor-not-allowed
-              transition-opacity flex items-center justify-center gap-2
+              hover:shadow-lg active:scale-[0.98]
+              disabled:opacity-50 disabled:cursor-not-allowed
+              transition-all flex items-center justify-center gap-2
             "
           >
             {isProcessing ? (
               <>
-                <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                <svg className="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
                 </svg>
-                Extracting...
+                Extracting locations...
               </>
             ) : (
               "Extract Locations"
@@ -119,7 +124,7 @@ export default function UrlModal({ isOpen, onClose, onSubmit, error, isProcessin
         </form>
 
         {/* TikTok branding hint */}
-        <p className="text-center text-xs text-gray-600 mt-4">
+        <p className="text-center text-sm text-gray-500 mt-5">
           Works with any public TikTok travel video
         </p>
       </div>
