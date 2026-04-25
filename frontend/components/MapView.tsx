@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import NeighbourhoodModal from "./NeighbourhoodModal";
+import { getCurrentLocation, getOptimizedRoute } from "@/utils/routing";
 
 interface Location {
   name: string;
@@ -45,11 +46,16 @@ export default function MapView({
   const neighbourhoodMarkersRef = useRef<google.maps.Marker[]>([]);
   const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
   const placesServiceRef = useRef<google.maps.places.PlacesService | null>(null);
+  const directionsRendererRef = useRef<google.maps.DirectionsRenderer | null>(null);
+  const userLocationMarkerRef = useRef<google.maps.Marker | null>(null);
   const [mapType, setMapType] = useState<google.maps.MapTypeId>(
     typeof google !== 'undefined' ? google.maps.MapTypeId.ROADMAP : 'roadmap' as any
   );
   const [showNeighbourhoodModal, setShowNeighbourhoodModal] = useState(false);
   const [showDiscoverButton, setShowDiscoverButton] = useState(false);
+  const [isRoutingActive, setIsRoutingActive] = useState(false);
+  const [routeInfo, setRouteInfo] = useState<{ distance: string; duration: string } | null>(null);
+  const [userLocation, setUserLocation] = useState<google.maps.LatLngLiteral | null>(null);
 
   // Initialize map
   useEffect(() => {
@@ -68,6 +74,17 @@ export default function MapView({
 
     infoWindowRef.current = new google.maps.InfoWindow();
     placesServiceRef.current = new google.maps.places.PlacesService(mapRef.current);
+    
+    // Initialize directions renderer
+    directionsRendererRef.current = new google.maps.DirectionsRenderer({
+      map: mapRef.current,
+      suppressMarkers: false,
+      polylineOptions: {
+        strokeColor: '#4285F4',
+        strokeWeight: 5,
+        strokeOpacity: 0.8,
+      },
+    });
   }, []);
 
   // Update markers when locations change
@@ -313,6 +330,90 @@ export default function MapView({
     console.log('Marker created. Total markers:', neighbourhoodMarkersRef.current.length);
   };
 
+  // Get user's current location and show on map
+  const handleGetUserLocation = async () => {
+    const result = await getCurrentLocation();
+    
+    if (!result.success || !result.location) {
+      alert(result.error || 'Failed to get your location');
+      return;
+    }
+
+    setUserLocation(result.location);
+
+    // Remove existing user location marker
+    if (userLocationMarkerRef.current) {
+      userLocationMarkerRef.current.setMap(null);
+    }
+
+    // Create user location marker
+    if (mapRef.current) {
+      userLocationMarkerRef.current = new google.maps.Marker({
+        position: result.location,
+        map: mapRef.current,
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE,
+          fillColor: '#4285F4',
+          fillOpacity: 1,
+          strokeColor: '#FFFFFF',
+          strokeWeight: 3,
+          scale: 10,
+        },
+        title: 'Your Location',
+        zIndex: 10000,
+      });
+
+      // Pan to user location
+      mapRef.current.panTo(result.location);
+      mapRef.current.setZoom(14);
+    }
+  };
+
+  // Route from user location to all destinations
+  const handleRouteToDestinations = async () => {
+    if (!userLocation) {
+      alert('Please get your location first');
+      return;
+    }
+
+    const destinations = locations
+      .filter(loc => loc.mapped && loc.latitude && loc.longitude)
+      .map(loc => ({ lat: loc.latitude!, lng: loc.longitude! }));
+
+    if (destinations.length === 0) {
+      alert('No destinations available');
+      return;
+    }
+
+    setIsRoutingActive(true);
+
+    const result = await getOptimizedRoute(
+      userLocation,
+      destinations,
+      google.maps.TravelMode.DRIVING
+    );
+
+    if (result.success && result.route && directionsRendererRef.current) {
+      directionsRendererRef.current.setDirections(result.route);
+      setRouteInfo({
+        distance: result.distance || 'N/A',
+        duration: result.duration || 'N/A',
+      });
+    } else {
+      alert(result.error || 'Failed to calculate route');
+      setIsRoutingActive(false);
+    }
+  };
+
+  // Clear route
+  const handleClearRoute = () => {
+    if (directionsRendererRef.current) {
+      directionsRendererRef.current.setDirections({ routes: [] } as any);
+    }
+    setIsRoutingActive(false);
+    setRouteInfo(null);
+  };
+
   return (
     <div className="relative w-full h-full">
       <div id="map" className="w-full h-full" />
@@ -351,6 +452,48 @@ export default function MapView({
         >
           🗺️ Discover Neighbourhood
         </button>
+      )}
+
+      {/* Routing Controls */}
+      {showDiscoverButton && (
+        <div className="absolute bottom-6 left-6 flex flex-col gap-3">
+          {!userLocation ? (
+            <button
+              onClick={handleGetUserLocation}
+              className="bg-white text-gray-700 px-5 py-3 rounded-lg text-sm font-semibold 
+                shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all duration-300 
+                flex items-center gap-2"
+            >
+              📍 Get My Location
+            </button>
+          ) : !isRoutingActive ? (
+            <button
+              onClick={handleRouteToDestinations}
+              className="bg-gradient-to-r from-blue-500 to-blue-600 text-white px-5 py-3 
+                rounded-lg text-sm font-semibold shadow-lg hover:shadow-xl 
+                hover:-translate-y-0.5 transition-all duration-300 flex items-center gap-2"
+            >
+              🚗 Route to Destinations
+            </button>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <button
+                onClick={handleClearRoute}
+                className="bg-red-500 text-white px-5 py-3 rounded-lg text-sm font-semibold 
+                  shadow-lg hover:shadow-xl hover:bg-red-600 transition-all duration-300"
+              >
+                ✕ Clear Route
+              </button>
+              {routeInfo && (
+                <div className="bg-white px-4 py-3 rounded-lg shadow-lg text-sm">
+                  <div className="font-semibold text-gray-800 mb-1">Route Info</div>
+                  <div className="text-gray-600">Distance: {routeInfo.distance}</div>
+                  <div className="text-gray-600">Duration: {routeInfo.duration}</div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       )}
 
       {/* Neighbourhood Modal */}
