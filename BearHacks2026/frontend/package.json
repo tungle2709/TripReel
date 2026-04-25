@@ -4,22 +4,14 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "dev:standalone": "vite",
     "build": "next build",
-    "build:standalone": "vite build",
     "start": "next start",
-    "lint": "next lint",
-    "compile:standalone": "tsc app.ts --target ES2015 --module ES2015 --lib dom,es2015 --outDir . --skipLibCheck"
+    "lint": "next lint"
   },
   "dependencies": {
-    "@googlemaps/markerclusterer": "^2.5.3",
-    "@vis.gl/react-google-maps": "^1.1.1",
-    "clsx": "^2.1.1",
-    "firebase": "^10.12.2",
     "next": "14.2.5",
     "react": "^18",
-    "react-dom": "^18",
-    "zustand": "^4.5.4"
+    "react-dom": "^18"
   },
   "devDependencies": {
     "@types/google.maps": "^3.64.0",
@@ -31,7 +23,6 @@
     "eslint-config-next": "14.2.5",
     "postcss": "^8",
     "tailwindcss": "^3.4.1",
-    "typescript": "^5",
-    "vite": "^8.0.10"
+    "typescript": "^5"
   }
 }

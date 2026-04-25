@@ -1,132 +1,97 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import { validateTikTokUrl } from "@/lib/utils";
+import { useState, useEffect } from "react";
 
-interface Props {
+interface UrlModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (url: string) => Promise<void>;
+  onSubmit: (url: string) => void;
   error: string | null;
   isProcessing: boolean;
 }
 
-export default function UrlModal({ isOpen, onClose, onSubmit, error, isProcessing }: Props) {
+export default function UrlModal({
+  isOpen,
+  onClose,
+  onSubmit,
+  error,
+  isProcessing,
+}: UrlModalProps) {
   const [url, setUrl] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
-  const isValid = validateTikTokUrl(url);
 
   useEffect(() => {
-    if (isOpen) {
+    if (!isOpen) {
       setUrl("");
-      setTimeout(() => inputRef.current?.focus(), 50);
     }
   }, [isOpen]);
 
-  // Close on Escape
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [onClose]);
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (url.trim()) {
+      onSubmit(url.trim());
+    }
+  };
 
   if (!isOpen) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isValid || isProcessing) return;
-    await onSubmit(url);
-  };
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <div className="bg-white rounded-3xl p-8 w-full max-w-md mx-4 shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h2 className="text-gray-900 font-semibold text-xl">Add TikTok Video</h2>
-            <p className="text-gray-600 text-sm mt-1">Paste a travel video URL to discover locations</p>
-          </div>
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+      <div className="bg-white rounded-lg shadow-xl p-6 w-full max-w-md">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-xl font-semibold text-gray-800">Analyze TikTok Video</h2>
           <button
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-full hover:bg-gray-100"
-            aria-label="Close"
+            className="text-gray-400 hover:text-gray-600 transition"
+            disabled={isProcessing}
           >
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
         </div>
 
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div>
-            <label htmlFor="tiktok-url" className="block text-sm font-medium text-gray-700 mb-2">
-              TikTok URL
-            </label>
-            <input
-              ref={inputRef}
-              id="tiktok-url"
-              type="url"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://www.tiktok.com/@user/video/..."
-              className="
-                w-full bg-gray-50 border border-gray-300 rounded-xl px-4 py-3
-                text-sm text-gray-900 placeholder-gray-400
-                focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20
-                transition-all
-              "
-            />
-            {url && !isValid && (
-              <p className="text-sm text-red-500 mt-2 flex items-center gap-1">
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                Please enter a valid TikTok URL
-              </p>
-            )}
-          </div>
+        <form onSubmit={handleSubmit}>
+          <input
+            type="text"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="Paste TikTok URL here..."
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 mb-4"
+            disabled={isProcessing}
+            autoFocus
+          />
 
           {error && (
-            <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3">
-              <p className="text-sm text-red-600">{error}</p>
+            <div className="bg-red-50 text-red-600 px-4 py-2 rounded-lg text-sm mb-4">
+              {error}
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={!isValid || isProcessing}
-            className="
-              w-full py-3 rounded-xl font-semibold text-base
-              bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500
-              text-white
-              hover:shadow-lg active:scale-[0.98]
-              disabled:opacity-50 disabled:cursor-not-allowed
-              transition-all flex items-center justify-center gap-2
-            "
-          >
-            {isProcessing ? (
-              <>
-                <svg className="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                </svg>
-                Extracting locations...
-              </>
-            ) : (
-              "Extract Locations"
-            )}
-          </button>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition"
+              disabled={isProcessing}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-400 transition"
+              disabled={isProcessing || !url.trim()}
+            >
+              {isProcessing ? (
+                <>
+                  <span className="spinner" />
+                  Analyzing...
+                </>
+              ) : (
+                'Analyze'
+              )}
+            </button>
+          </div>
         </form>
-
-        {/* TikTok branding hint */}
-        <p className="text-center text-sm text-gray-500 mt-5">
-          Works with any public TikTok travel video
-        </p>
       </div>
     </div>
   );
