@@ -1,55 +1,158 @@
 "use client";
 
+import { useState } from "react";
 import LocationCard from "./LocationCard";
-import type { Location } from "@/lib/types";
 
-interface Props {
-  locations: Location[];
-  selectedId: string | null;
-  onSelect: (id: string) => void;
+interface Location {
+  name: string;
+  city?: string;
+  formatted_address?: string;
+  latitude?: number;
+  longitude?: number;
+  mapped: boolean;
 }
 
-export default function LocationSidebar({ locations, selectedId, onSelect }: Props) {
+interface AnalysisData {
+  success: boolean;
+  author?: string;
+  caption?: string;
+  cached?: boolean;
+  is_valid: boolean;
+  locations?: Location[];
+  error?: string;
+  message?: string;
+  created_at?: string;
+  timestamp?: string;
+}
+
+interface LocationSidebarProps {
+  currentAnalysis: AnalysisData | null;
+  locations: Location[];
+  selectedIndex: number | null;
+  onSelect: (index: number) => void;
+  history: AnalysisData[];
+  onHistorySelect: (analysis: AnalysisData) => void;
+}
+
+export default function LocationSidebar({
+  currentAnalysis,
+  locations,
+  selectedIndex,
+  onSelect,
+  history,
+  onHistorySelect,
+}: LocationSidebarProps) {
+  const [activeTab, setActiveTab] = useState<'locations' | 'history'>('locations');
+
   return (
-    <aside className="absolute left-0 top-0 h-full w-80 z-10 flex flex-col bg-white/95 backdrop-blur-lg shadow-xl">
-      {/* Header */}
-      <div className="px-6 py-5 border-b border-gray-200">
-        <h1 className="text-2xl font-semibold bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 bg-clip-text text-transparent">
-          TravelMap
-        </h1>
-        <p className="text-sm text-gray-600 mt-1">
-          {locations.length} location{locations.length !== 1 ? "s" : ""} discovered
-        </p>
+    <div className="w-[360px] min-w-[200px] max-w-[600px] bg-white border-r border-gray-300 flex flex-col shadow-lg">
+      {/* Tabs */}
+      <div className="flex border-b border-gray-300">
+        <button
+          onClick={() => setActiveTab('locations')}
+          className={`flex-1 py-3 text-center text-sm font-semibold transition border-b-2 ${
+            activeTab === 'locations'
+              ? 'text-blue-600 border-blue-600'
+              : 'text-gray-600 border-transparent hover:text-gray-800'
+          }`}
+        >
+          Locations
+        </button>
+        <button
+          onClick={() => setActiveTab('history')}
+          className={`flex-1 py-3 text-center text-sm font-semibold transition border-b-2 ${
+            activeTab === 'history'
+              ? 'text-blue-600 border-blue-600'
+              : 'text-gray-600 border-transparent hover:text-gray-800'
+          }`}
+        >
+          History
+        </button>
       </div>
 
-      {/* List */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 scrollbar-thin">
-        {locations.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center gap-4 pb-16">
-            <div className="w-16 h-16 rounded-full bg-gradient-to-br from-blue-100 to-purple-100 flex items-center justify-center">
-              <svg className="w-8 h-8 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
-                  d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
-                  d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-              </svg>
-            </div>
-            <div>
-              <p className="text-base font-medium text-gray-700">No locations yet</p>
-              <p className="text-sm text-gray-500 mt-1">Add a TikTok travel video to start exploring</p>
-            </div>
-          </div>
+      {/* Content */}
+      <div className="flex-1 overflow-y-auto p-4">
+        {activeTab === 'locations' ? (
+          <>
+            {currentAnalysis && (
+              <div className="bg-gray-50 rounded-lg p-3 mb-3.5 text-sm text-gray-600">
+                <div className="font-semibold text-gray-800 mb-1">
+                  @{currentAnalysis.author || 'unknown'}
+                </div>
+                <div className="leading-snug mb-2 line-clamp-2">
+                  {currentAnalysis.caption || ''}
+                </div>
+                {currentAnalysis.cached && (
+                  <span className="inline-block bg-blue-50 text-blue-600 text-xs font-semibold px-2 py-0.5 rounded-full mt-1.5">
+                    Cached result
+                  </span>
+                )}
+              </div>
+            )}
+
+            {locations.length === 0 ? (
+              <div className="status-msg">
+                <div className="icon">🗺️</div>
+                Paste a TikTok URL above to discover travel locations
+              </div>
+            ) : !currentAnalysis?.is_valid ? (
+              <div className="status-msg">
+                <div className="icon">🚫</div>
+                This video does not contain travel content.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {locations.map((loc, index) => (
+                  <LocationCard
+                    key={index}
+                    location={loc}
+                    index={index}
+                    isSelected={selectedIndex === index}
+                    onClick={() => loc.mapped && onSelect(index)}
+                  />
+                ))}
+              </div>
+            )}
+          </>
         ) : (
-          locations.map((loc) => (
-            <LocationCard
-              key={loc.id}
-              location={loc}
-              isSelected={selectedId === loc.id}
-              onClick={() => onSelect(loc.id)}
-            />
-          ))
+          <>
+            {history.length === 0 ? (
+              <div className="status-msg">
+                <div className="icon">📋</div>
+                No analysis history yet
+              </div>
+            ) : (
+              <div>
+                {history.map((analysis, index) => {
+                  const date = new Date(analysis.created_at || analysis.timestamp || Date.now());
+                  const count = (analysis.locations || []).length;
+
+                  return (
+                    <div
+                      key={index}
+                      onClick={() => {
+                        onHistorySelect(analysis);
+                        setActiveTab('locations');
+                      }}
+                      className="p-3 border-b border-gray-100 cursor-pointer rounded hover:bg-gray-50 transition"
+                    >
+                      <div className="text-sm font-semibold text-gray-800 mb-0.5">
+                        @{analysis.author || 'unknown'}
+                      </div>
+                      <div className="text-xs text-gray-600 mb-0.5 truncate">
+                        {analysis.caption || '(no caption)'}
+                      </div>
+                      <div className="text-xs text-gray-400">
+                        {count} location{count !== 1 ? 's' : ''} · {date.toLocaleDateString()}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
       </div>
-    </aside>
+    </div>
   );
 }
