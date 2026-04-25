@@ -9,7 +9,7 @@ const mockAnalyses = [
         _id: '67a1b2c3d4e5f6g7h8i9j0k1',
         tiktok_url: 'https://www.tiktok.com/@user/video/1234567890',
         author: 'travel_creator',
-        caption: 'Best hidden gems in Tokyo! ≡ƒç»≡ƒç╡ #travel #japan #tokyo',
+        caption: 'Best hidden gems in Tokyo! #travel #japan #tokyo',
         timestamp: '2025-01-15T10:30:00Z',
         is_valid: true,
         locations: [
@@ -118,7 +118,7 @@ const server = http.createServer(async (req, res) => {
             _id: '67a1b2c3d4e5f6g7h8i9j0k1',
             tiktok_url: body.tiktok_url,
             author: 'travel_creator',
-            caption: 'Best hidden gems in Tokyo! ≡ƒç»≡ƒç╡',
+            caption: 'Best hidden gems in Tokyo!',
             timestamp: '2025-01-15T10:30:00Z',
             is_valid: true,
             locations: [
