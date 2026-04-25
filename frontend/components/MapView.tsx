@@ -41,19 +41,38 @@ export default function MapView({
   onPinClick,
 }: MapViewProps) {
   const mapRef = useRef<google.maps.Map | null>(null);
-  const markersRef = useRef<google.maps.Marker[]>([]);
+  const markersRef = useRef<Array<google.maps.Marker | null>>([]);
   const neighbourhoodMarkersRef = useRef<google.maps.Marker[]>([]);
   const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
   const placesServiceRef = useRef<google.maps.places.PlacesService | null>(null);
   const [mapType, setMapType] = useState<google.maps.MapTypeId>(
     typeof google !== 'undefined' ? google.maps.MapTypeId.ROADMAP : 'roadmap' as any
   );
+  const [isGoogleReady, setIsGoogleReady] = useState(false);
   const [showNeighbourhoodModal, setShowNeighbourhoodModal] = useState(false);
   const [showDiscoverButton, setShowDiscoverButton] = useState(false);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    if (window.google?.maps) {
+      setIsGoogleReady(true);
+      return;
+    }
+
+    const interval = window.setInterval(() => {
+      if (window.google?.maps) {
+        setIsGoogleReady(true);
+        window.clearInterval(interval);
+      }
+    }, 100);
+
+    return () => window.clearInterval(interval);
+  }, []);
+
   // Initialize map
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.google) return;
+    if (!isGoogleReady || typeof window === 'undefined' || !window.google) return;
 
     const mapElement = document.getElementById('map');
     if (!mapElement || mapRef.current) return;
@@ -68,14 +87,14 @@ export default function MapView({
 
     infoWindowRef.current = new google.maps.InfoWindow();
     placesServiceRef.current = new google.maps.places.PlacesService(mapRef.current);
-  }, []);
+  }, [isGoogleReady]);
 
   // Update markers when locations change
   useEffect(() => {
     if (!mapRef.current) return;
 
     // Clear existing markers
-    markersRef.current.forEach(m => m.setMap(null));
+    markersRef.current.forEach(m => m?.setMap(null));
     markersRef.current = [];
 
     const bounds = new google.maps.LatLngBounds();
@@ -102,7 +121,7 @@ export default function MapView({
       });
 
       marker.addListener('click', () => onPinClick(index));
-      markersRef.current.push(marker);
+      markersRef.current[index] = marker;
       bounds.extend(marker.getPosition()!);
       mappedCount++;
     });

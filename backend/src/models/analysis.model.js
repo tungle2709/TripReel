@@ -61,6 +61,10 @@ const analysisSchema = new mongoose.Schema({
     type: String,
     required: false
   },
+  geocoded_at: {
+    type: Date,
+    required: false
+  },
   locations: [locationSchema],
   
   // Metadata from RapidAPI

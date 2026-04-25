@@ -138,6 +138,7 @@ class AnalysisService {
         {
           is_valid: aiResults.is_valid,
           reason: aiResults.reason,
+          geocoded_at: aiResults.geocoded_at,
           locations: aiResults.locations || []
         },
         { new: true }
