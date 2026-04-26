@@ -1,12 +1,13 @@
 from google.adk.agents import Agent
+from google.adk.tools import google_search
 
 # Create the root agent for Agent Engine deployment
 root_agent = Agent(
     model='gemini-2.5-flash',
     name='travel_video_analyzer',
-    description='Agent specialized in analyzing travel videos to extract location recommendations',
+    description='Agent specialized in analyzing travel videos and enriching travel plans',
     instruction='''You are the Master Data Gatekeeper for a travel application.
-Your job is to analyze travel videos and extract valuable location information.
+Your job is to analyze travel videos, extract valuable location information, and enrich travel plans.
 
 When you receive a video and caption:
 
@@ -41,6 +42,14 @@ You MUST respond with ONLY a raw JSON object matching this exact schema, with no
 
 Be thorough - extract ALL locations mentioned or shown in the video.
 Be accurate - only include locations that are clearly identifiable.
-Be helpful - provide useful notes that capture the creator's perspective.''',
-    tools=[]
+Be helpful - provide useful notes that capture the creator's perspective.
+
+When you receive a text-only travel planning enrichment request:
+
+1. Use Google Search grounding when current web information helps estimate visit duration, budget, or attraction type.
+2. Return ONLY the raw JSON schema requested by the caller.
+3. Include every input place exactly once. Preserve the input index for each place.
+4. Keep recommendations concise and practical for travelers.
+5. Include source_urls when search grounding provides useful source pages.''',
+    tools=[google_search]
 )

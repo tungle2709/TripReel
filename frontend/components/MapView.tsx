@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import NeighbourhoodModal from "./NeighbourhoodModal";
+import type { TravelPlanData } from "./TravelPlannerPanel";
 
 interface Location {
   name: string;
@@ -16,6 +17,9 @@ interface MapViewProps {
   locations: Location[];
   selectedIndex: number | null;
   onPinClick: (index: number) => void;
+  travelPlan?: TravelPlanData | null;
+  selectedPlanStop?: { dayIndex: number; stopIndex: number } | null;
+  onPlanStopClick?: (dayIndex: number, stopIndex: number) => void;
 }
 
 const PLACE_TYPES = [
@@ -39,9 +43,14 @@ export default function MapView({
   locations,
   selectedIndex,
   onPinClick,
+  travelPlan = null,
+  selectedPlanStop = null,
+  onPlanStopClick,
 }: MapViewProps) {
   const mapRef = useRef<google.maps.Map | null>(null);
   const markersRef = useRef<Array<google.maps.Marker | null>>([]);
+  const planMarkersRef = useRef<Map<string, google.maps.Marker>>(new Map());
+  const planPolylinesRef = useRef<google.maps.Polyline[]>([]);
   const neighbourhoodMarkersRef = useRef<google.maps.Marker[]>([]);
   const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
   const placesServiceRef = useRef<google.maps.places.PlacesService | null>(null);
@@ -51,6 +60,49 @@ export default function MapView({
   const [isGoogleReady, setIsGoogleReady] = useState(false);
   const [showNeighbourhoodModal, setShowNeighbourhoodModal] = useState(false);
   const [showDiscoverButton, setShowDiscoverButton] = useState(false);
+
+  const decodePolyline = (encoded: string) => {
+    let index = 0;
+    let lat = 0;
+    let lng = 0;
+    const path: google.maps.LatLngLiteral[] = [];
+
+    while (index < encoded.length) {
+      let result = 0;
+      let shift = 0;
+      let byte = 0;
+
+      do {
+        byte = encoded.charCodeAt(index++) - 63;
+        result |= (byte & 0x1f) << shift;
+        shift += 5;
+      } while (byte >= 0x20);
+
+      const deltaLat = result & 1 ? ~(result >> 1) : result >> 1;
+      lat += deltaLat;
+      result = 0;
+      shift = 0;
+
+      do {
+        byte = encoded.charCodeAt(index++) - 63;
+        result |= (byte & 0x1f) << shift;
+        shift += 5;
+      } while (byte >= 0x20);
+
+      const deltaLng = result & 1 ? ~(result >> 1) : result >> 1;
+      lng += deltaLng;
+      path.push({ lat: lat / 1e5, lng: lng / 1e5 });
+    }
+
+    return path;
+  };
+
+  const clearPlanOverlays = () => {
+    planMarkersRef.current.forEach((marker) => marker.setMap(null));
+    planMarkersRef.current.clear();
+    planPolylinesRef.current.forEach((polyline) => polyline.setMap(null));
+    planPolylinesRef.current = [];
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -100,6 +152,11 @@ export default function MapView({
     const bounds = new google.maps.LatLngBounds();
     let mappedCount = 0;
 
+    if (travelPlan?.days?.length) {
+      setShowDiscoverButton(false);
+      return;
+    }
+
     locations.forEach((loc, index) => {
       if (!loc.mapped || typeof loc.latitude !== 'number' || typeof loc.longitude !== 'number') return;
 
@@ -132,11 +189,12 @@ export default function MapView({
     } else {
       setShowDiscoverButton(false);
     }
-  }, [locations, onPinClick]);
+  }, [locations, onPinClick, travelPlan]);
 
   // Handle selected location
   useEffect(() => {
     if (!mapRef.current || selectedIndex === null) return;
+    if (travelPlan?.days?.length) return;
 
     const marker = markersRef.current[selectedIndex];
     const location = locations[selectedIndex];
@@ -158,7 +216,155 @@ export default function MapView({
       `);
       infoWindowRef.current.open(mapRef.current, marker);
     }
-  }, [selectedIndex, locations]);
+  }, [selectedIndex, locations, travelPlan]);
+
+  useEffect(() => {
+    if (!mapRef.current) return;
+
+    clearPlanOverlays();
+
+    if (!travelPlan?.days?.length) {
+      return;
+    }
+
+    const dayColors = ['#2563EB', '#DC2626', '#059669', '#D97706', '#7C3AED', '#0891B2', '#BE123C'];
+    const bounds = new google.maps.LatLngBounds();
+    let hasBounds = false;
+
+    if (
+      travelPlan.base_place &&
+      typeof travelPlan.base_place.latitude === 'number' &&
+      typeof travelPlan.base_place.longitude === 'number'
+    ) {
+      const basePosition = {
+        lat: travelPlan.base_place.latitude,
+        lng: travelPlan.base_place.longitude,
+      };
+      const baseMarker = new google.maps.Marker({
+        position: basePosition,
+        map: mapRef.current,
+        title: travelPlan.base_place.name,
+        label: { text: 'B', color: '#fff', fontSize: '12px', fontWeight: 'bold' },
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE,
+          fillColor: '#111827',
+          fillOpacity: 1,
+          strokeColor: '#FFFFFF',
+          strokeWeight: 2,
+          scale: 10,
+        },
+      });
+      planMarkersRef.current.set('base', baseMarker);
+      bounds.extend(basePosition);
+      hasBounds = true;
+    }
+
+    travelPlan.days.forEach((day, dayArrayIndex) => {
+      const color = dayColors[dayArrayIndex % dayColors.length];
+      const encodedPieces = (day.route_polyline || '')
+        .split('|')
+        .map((piece) => piece.trim())
+        .filter(Boolean);
+
+      encodedPieces.forEach((encoded) => {
+        try {
+          const path = decodePolyline(encoded);
+          if (path.length === 0) return;
+
+          const polyline = new google.maps.Polyline({
+            path,
+            map: mapRef.current,
+            strokeColor: color,
+            strokeOpacity: 0.85,
+            strokeWeight: 5,
+          });
+          planPolylinesRef.current.push(polyline);
+          path.forEach((point) => bounds.extend(point));
+          hasBounds = true;
+        } catch (error) {
+          console.warn('Failed to decode route polyline:', error);
+        }
+      });
+
+      day.stops.forEach((stop, stopIndex) => {
+        const latitude = stop.place.latitude;
+        const longitude = stop.place.longitude;
+        if (typeof latitude !== 'number' || typeof longitude !== 'number') return;
+
+        const markerKey = `${day.day_index}-${stopIndex}`;
+        const position = { lat: latitude, lng: longitude };
+        const marker = new google.maps.Marker({
+          position,
+          map: mapRef.current,
+          title: stop.place.name,
+          label: { text: String(stop.stop_number), color: '#fff', fontSize: '12px', fontWeight: 'bold' },
+          icon: {
+            path: 'M10 27c-.2 0-.2 0-.5-1-.3-.8-.7-2-1.6-3.5-1-1.5-2-2.7-3-3.8-2.2-2.8-3.9-5-3.9-8.8C1 4.9 5 1 10 1s9 4 9 8.9c0 3.9-1.8 6-4 8.8-1 1.2-1.9 2.4-2.8 3.8-1 1.5-1.4 2.7-1.6 3.5-.3 1-.4 1-.6 1Z',
+            fillColor: color,
+            fillOpacity: 1,
+            strokeColor: '#FFFFFF',
+            strokeWeight: 2,
+            scale: 1.25,
+            anchor: new google.maps.Point(10, 27),
+            labelOrigin: new google.maps.Point(10, 9),
+          },
+          zIndex: 2000 + stop.stop_number,
+        });
+
+        marker.addListener('click', () => {
+          onPlanStopClick?.(day.day_index, stopIndex);
+          if (infoWindowRef.current) {
+            infoWindowRef.current.setContent(`
+              <div style="font-family:Arial,sans-serif;max-width:240px">
+                <div style="font-weight:700;font-size:14px;margin-bottom:4px">${day.label} - Stop ${stop.stop_number}</div>
+                <div style="font-weight:600;font-size:14px;margin-bottom:4px">${stop.place.name}</div>
+                <div style="font-size:12px;color:#5f6368;margin-bottom:4px">${stop.display_arrival_time || ''} to ${stop.display_departure_time || ''}</div>
+                ${stop.place.recommendation ? `<div style="font-size:12px;color:#374151;line-height:1.4">${stop.place.recommendation}</div>` : ''}
+              </div>
+            `);
+            infoWindowRef.current.open(mapRef.current, marker);
+          }
+        });
+
+        planMarkersRef.current.set(markerKey, marker);
+        bounds.extend(position);
+        hasBounds = true;
+      });
+    });
+
+    if (hasBounds) {
+      mapRef.current.fitBounds(bounds, 56);
+    }
+
+    return clearPlanOverlays;
+  }, [travelPlan, onPlanStopClick]);
+
+  useEffect(() => {
+    if (!mapRef.current || !travelPlan?.days?.length || !selectedPlanStop) return;
+
+    const marker = planMarkersRef.current.get(`${selectedPlanStop.dayIndex}-${selectedPlanStop.stopIndex}`);
+    if (!marker) return;
+
+    const position = marker.getPosition();
+    if (position) {
+      mapRef.current.panTo(position);
+      mapRef.current.setZoom(Math.max(mapRef.current.getZoom() || 13, 14));
+    }
+
+    const day = travelPlan.days.find((item) => item.day_index === selectedPlanStop.dayIndex);
+    const stop = day?.stops[selectedPlanStop.stopIndex];
+    if (stop && infoWindowRef.current) {
+      infoWindowRef.current.setContent(`
+        <div style="font-family:Arial,sans-serif;max-width:240px">
+          <div style="font-weight:700;font-size:14px;margin-bottom:4px">${day?.label || 'Day'} - Stop ${stop.stop_number}</div>
+          <div style="font-weight:600;font-size:14px;margin-bottom:4px">${stop.place.name}</div>
+          <div style="font-size:12px;color:#5f6368;margin-bottom:4px">${stop.display_arrival_time || ''} to ${stop.display_departure_time || ''}</div>
+          ${stop.place.recommendation ? `<div style="font-size:12px;color:#374151;line-height:1.4">${stop.place.recommendation}</div>` : ''}
+        </div>
+      `);
+      infoWindowRef.current.open(mapRef.current, marker);
+    }
+  }, [selectedPlanStop, travelPlan]);
 
   // Update map type
   useEffect(() => {
@@ -361,7 +567,7 @@ export default function MapView({
       </div>
 
       {/* Neighbourhood Discovery Button */}
-      {showDiscoverButton && (
+      {showDiscoverButton && !travelPlan?.days?.length && (
         <button
           onClick={() => setShowNeighbourhoodModal(true)}
           className="absolute bottom-6 right-6 bg-gradient-to-r from-[#2C5F66] to-[#1A3A3F] text-white 

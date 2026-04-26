@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import type { ReactNode } from "react";
 import LocationCard from "./LocationCard";
 
 interface Location {
@@ -26,30 +26,34 @@ interface AnalysisData {
 }
 
 interface LocationSidebarProps {
+  activeTab: 'locations' | 'history' | 'planner';
+  onTabChange: (tab: 'locations' | 'history' | 'planner') => void;
   currentAnalysis: AnalysisData | null;
   locations: Location[];
   selectedIndex: number | null;
   onSelect: (index: number) => void;
   history: AnalysisData[];
   onHistorySelect: (analysis: AnalysisData) => void;
+  plannerContent: ReactNode;
 }
 
 export default function LocationSidebar({
+  activeTab,
+  onTabChange,
   currentAnalysis,
   locations,
   selectedIndex,
   onSelect,
   history,
   onHistorySelect,
+  plannerContent,
 }: LocationSidebarProps) {
-  const [activeTab, setActiveTab] = useState<'locations' | 'history'>('locations');
-
   return (
     <div className="w-[360px] min-w-[200px] max-w-[600px] bg-white border-r border-gray-300 flex flex-col shadow-lg">
       {/* Tabs */}
       <div className="flex border-b border-gray-300">
         <button
-          onClick={() => setActiveTab('locations')}
+          onClick={() => onTabChange('locations')}
           className={`flex-1 py-3 text-center text-sm font-semibold transition border-b-2 ${
             activeTab === 'locations'
               ? 'text-blue-600 border-blue-600'
@@ -59,7 +63,7 @@ export default function LocationSidebar({
           Locations
         </button>
         <button
-          onClick={() => setActiveTab('history')}
+          onClick={() => onTabChange('history')}
           className={`flex-1 py-3 text-center text-sm font-semibold transition border-b-2 ${
             activeTab === 'history'
               ? 'text-blue-600 border-blue-600'
@@ -68,11 +72,23 @@ export default function LocationSidebar({
         >
           History
         </button>
+        <button
+          onClick={() => onTabChange('planner')}
+          className={`flex-1 py-3 text-center text-sm font-semibold transition border-b-2 ${
+            activeTab === 'planner'
+              ? 'text-blue-600 border-blue-600'
+              : 'text-gray-600 border-transparent hover:text-gray-800'
+          }`}
+        >
+          Travel Planner
+        </button>
       </div>
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto p-4">
-        {activeTab === 'locations' ? (
+        {activeTab === 'planner' ? (
+          plannerContent
+        ) : activeTab === 'locations' ? (
           <>
             {currentAnalysis && (
               <div className="bg-gray-50 rounded-lg p-3 mb-3.5 text-sm text-gray-600">
@@ -132,7 +148,7 @@ export default function LocationSidebar({
                       key={index}
                       onClick={() => {
                         onHistorySelect(analysis);
-                        setActiveTab('locations');
+                        onTabChange('locations');
                       }}
                       className="p-3 border-b border-gray-100 cursor-pointer rounded hover:bg-gray-50 transition"
                     >
