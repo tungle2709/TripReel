@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import NeighbourhoodModal from "./NeighbourhoodModal";
+import type { TravelPlanData } from "./TravelPlannerPanel";
 import { getCurrentLocation, getOptimizedRoute } from "@/utils/routing";
 
 interface Location {
@@ -17,6 +18,10 @@ interface MapViewProps {
   locations: Location[];
   selectedIndex: number | null;
   onPinClick: (index: number) => void;
+  travelPlan?: TravelPlanData | null;
+  selectedPlanDayIndex?: number | null;
+  selectedPlanStop?: { dayIndex: number; stopIndex: number } | null;
+  onPlanStopClick?: (dayIndex: number, stopIndex: number) => void;
 }
 
 const PLACE_TYPES = [
@@ -40,9 +45,16 @@ export default function MapView({
   locations,
   selectedIndex,
   onPinClick,
+  travelPlan = null,
+  selectedPlanDayIndex = null,
+  selectedPlanStop = null,
+  onPlanStopClick,
 }: MapViewProps) {
   const mapRef = useRef<google.maps.Map | null>(null);
-  const markersRef = useRef<google.maps.Marker[]>([]);
+  const markersRef = useRef<Array<google.maps.Marker | null>>([]);
+  const planMarkersRef = useRef<Map<string, google.maps.Marker>>(new Map());
+  const planHtmlMarkersRef = useRef<google.maps.OverlayView[]>([]);
+  const planPolylinesRef = useRef<google.maps.Polyline[]>([]);
   const neighbourhoodMarkersRef = useRef<google.maps.Marker[]>([]);
   const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
   const placesServiceRef = useRef<google.maps.places.PlacesService | null>(null);
@@ -51,6 +63,8 @@ export default function MapView({
   const [mapType, setMapType] = useState<google.maps.MapTypeId>(
     typeof google !== 'undefined' ? google.maps.MapTypeId.ROADMAP : 'roadmap' as any
   );
+  const [isGoogleReady, setIsGoogleReady] = useState(false);
+  const [isMapReady, setIsMapReady] = useState(false);
   const [showNeighbourhoodModal, setShowNeighbourhoodModal] = useState(false);
   const [showDiscoverButton, setShowDiscoverButton] = useState(false);
   const [isRoutingActive, setIsRoutingActive] = useState(false);
@@ -58,9 +72,180 @@ export default function MapView({
   const [userLocation, setUserLocation] = useState<google.maps.LatLngLiteral | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
 
+  const decodePolyline = (encoded: string) => {
+    let index = 0;
+    let lat = 0;
+    let lng = 0;
+    const path: google.maps.LatLngLiteral[] = [];
+
+    while (index < encoded.length) {
+      let result = 0;
+      let shift = 0;
+      let byte = 0;
+
+      do {
+        byte = encoded.charCodeAt(index++) - 63;
+        result |= (byte & 0x1f) << shift;
+        shift += 5;
+      } while (byte >= 0x20);
+
+      const deltaLat = result & 1 ? ~(result >> 1) : result >> 1;
+      lat += deltaLat;
+      result = 0;
+      shift = 0;
+
+      do {
+        byte = encoded.charCodeAt(index++) - 63;
+        result |= (byte & 0x1f) << shift;
+        shift += 5;
+      } while (byte >= 0x20);
+
+      const deltaLng = result & 1 ? ~(result >> 1) : result >> 1;
+      lng += deltaLng;
+      path.push({ lat: lat / 1e5, lng: lng / 1e5 });
+    }
+
+    return path;
+  };
+
+  const clearPlanOverlays = () => {
+    planMarkersRef.current.forEach((marker) => marker.setMap(null));
+    planMarkersRef.current.clear();
+    planHtmlMarkersRef.current.forEach((marker) => marker.setMap(null));
+    planHtmlMarkersRef.current = [];
+    planPolylinesRef.current.forEach((polyline) => polyline.setMap(null));
+    planPolylinesRef.current = [];
+  };
+
+  const extendBoundsWithPlanner = (bounds: google.maps.LatLngBounds, plan: TravelPlanData) => {
+    let hasBounds = false;
+
+    if (
+      plan.base_place &&
+      typeof plan.base_place.latitude === 'number' &&
+      typeof plan.base_place.longitude === 'number'
+    ) {
+      bounds.extend({ lat: plan.base_place.latitude, lng: plan.base_place.longitude });
+      hasBounds = true;
+    }
+
+    plan.days.forEach((day) => {
+      day.stops.forEach((stop) => {
+        const latitude = stop.place.latitude;
+        const longitude = stop.place.longitude;
+        if (typeof latitude !== 'number' || typeof longitude !== 'number') return;
+        bounds.extend({ lat: latitude, lng: longitude });
+        hasBounds = true;
+      });
+    });
+
+    return hasBounds;
+  };
+
+  const fitPlannerBounds = (plan: TravelPlanData) => {
+    if (!mapRef.current) return;
+
+    const bounds = new google.maps.LatLngBounds();
+    if (!extendBoundsWithPlanner(bounds, plan)) return;
+
+    mapRef.current.fitBounds(bounds, 72);
+
+    window.setTimeout(() => {
+      if (!mapRef.current) return;
+      mapRef.current.fitBounds(bounds, 72);
+    }, 250);
+  };
+
+  const createHtmlPlanMarker = (
+    position: google.maps.LatLngLiteral,
+    label: string,
+    color: string,
+    title: string,
+    onClick: () => void
+  ) => {
+    if (!mapRef.current) return;
+
+    const overlay = new google.maps.OverlayView();
+    let element: HTMLButtonElement | null = null;
+
+    overlay.onAdd = () => {
+      element = document.createElement('button');
+      element.type = 'button';
+      element.title = title;
+      element.setAttribute('aria-label', title);
+      element.textContent = label;
+      element.style.position = 'absolute';
+      element.style.width = label === 'B' ? '28px' : '30px';
+      element.style.height = label === 'B' ? '28px' : '38px';
+      element.style.border = '2px solid #ffffff';
+      element.style.borderRadius = label === 'B' ? '9999px' : '16px 16px 16px 4px';
+      element.style.background = color;
+      element.style.color = '#ffffff';
+      element.style.fontSize = '13px';
+      element.style.fontWeight = '800';
+      element.style.boxShadow = '0 6px 16px rgba(15,23,42,0.35)';
+      element.style.cursor = 'pointer';
+      element.style.zIndex = '5000';
+      element.style.transform = label === 'B' ? 'translate(-50%, -50%)' : 'translate(-50%, -100%) rotate(-45deg)';
+      element.style.display = 'flex';
+      element.style.alignItems = 'center';
+      element.style.justifyContent = 'center';
+      element.style.pointerEvents = 'auto';
+
+      if (label !== 'B') {
+        const text = document.createElement('span');
+        text.textContent = label;
+        text.style.transform = 'rotate(45deg)';
+        element.textContent = '';
+        element.appendChild(text);
+      }
+
+      element.addEventListener('click', onClick);
+      overlay.getPanes()?.overlayMouseTarget.appendChild(element);
+    };
+
+    overlay.draw = () => {
+      if (!element) return;
+      const projection = overlay.getProjection();
+      const point = projection.fromLatLngToDivPixel(new google.maps.LatLng(position.lat, position.lng));
+      if (!point) return;
+      element.style.left = `${point.x}px`;
+      element.style.top = `${point.y}px`;
+    };
+
+    overlay.onRemove = () => {
+      if (element) {
+        element.removeEventListener('click', onClick);
+        element.remove();
+        element = null;
+      }
+    };
+
+    overlay.setMap(mapRef.current);
+    planHtmlMarkersRef.current.push(overlay);
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    if (window.google?.maps) {
+      setIsGoogleReady(true);
+      return;
+    }
+
+    const interval = window.setInterval(() => {
+      if (window.google?.maps) {
+        setIsGoogleReady(true);
+        window.clearInterval(interval);
+      }
+    }, 100);
+
+    return () => window.clearInterval(interval);
+  }, []);
+
   // Initialize map
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.google) return;
+    if (!isGoogleReady || typeof window === 'undefined' || !window.google) return;
 
     const mapElement = document.getElementById('map');
     if (!mapElement || mapRef.current) return;
@@ -75,8 +260,6 @@ export default function MapView({
 
     infoWindowRef.current = new google.maps.InfoWindow();
     placesServiceRef.current = new google.maps.places.PlacesService(mapRef.current);
-    
-    // Initialize directions renderer
     directionsRendererRef.current = new google.maps.DirectionsRenderer({
       map: mapRef.current,
       suppressMarkers: false,
@@ -86,18 +269,29 @@ export default function MapView({
         strokeOpacity: 0.8,
       },
     });
-  }, []);
+    setIsMapReady(true);
+  }, [isGoogleReady]);
 
   // Update markers when locations change
   useEffect(() => {
-    if (!mapRef.current) return;
+    if (!mapRef.current || !isMapReady) return;
 
     // Clear existing markers
-    markersRef.current.forEach(m => m.setMap(null));
+    markersRef.current.forEach(m => m?.setMap(null));
     markersRef.current = [];
 
     const bounds = new google.maps.LatLngBounds();
     let mappedCount = 0;
+
+    if (travelPlan?.days?.length) {
+      setShowDiscoverButton(false);
+      if (directionsRendererRef.current) {
+        directionsRendererRef.current.setDirections({ routes: [] } as any);
+      }
+      setIsRoutingActive(false);
+      setRouteInfo(null);
+      return;
+    }
 
     locations.forEach((loc, index) => {
       if (!loc.mapped || typeof loc.latitude !== 'number' || typeof loc.longitude !== 'number') return;
@@ -120,7 +314,7 @@ export default function MapView({
       });
 
       marker.addListener('click', () => onPinClick(index));
-      markersRef.current.push(marker);
+      markersRef.current[index] = marker;
       bounds.extend(marker.getPosition()!);
       mappedCount++;
     });
@@ -131,11 +325,12 @@ export default function MapView({
     } else {
       setShowDiscoverButton(false);
     }
-  }, [locations, onPinClick]);
+  }, [locations, onPinClick, travelPlan, isMapReady]);
 
   // Handle selected location
   useEffect(() => {
-    if (!mapRef.current || selectedIndex === null) return;
+    if (!mapRef.current || !isMapReady || selectedIndex === null) return;
+    if (travelPlan?.days?.length) return;
 
     const marker = markersRef.current[selectedIndex];
     const location = locations[selectedIndex];
@@ -157,7 +352,252 @@ export default function MapView({
       `);
       infoWindowRef.current.open(mapRef.current, marker);
     }
-  }, [selectedIndex, locations]);
+  }, [selectedIndex, locations, travelPlan, isMapReady]);
+
+  useEffect(() => {
+    if (!mapRef.current || !isMapReady) return;
+
+    clearPlanOverlays();
+
+    if (!travelPlan?.days?.length) {
+      return;
+    }
+
+    let cancelled = false;
+    const timers: number[] = [];
+
+    const renderPlannerOverlays = () => {
+      if (cancelled || !mapRef.current || !travelPlan?.days?.length) return;
+
+      clearPlanOverlays();
+
+      const dayColors = ['#2563EB', '#DC2626', '#059669', '#D97706', '#7C3AED', '#0891B2', '#BE123C'];
+      const bounds = new google.maps.LatLngBounds();
+      let hasBounds = false;
+      let basePosition: google.maps.LatLngLiteral | null = null;
+
+      if (
+        travelPlan.base_place &&
+        typeof travelPlan.base_place.latitude === 'number' &&
+        typeof travelPlan.base_place.longitude === 'number'
+      ) {
+        basePosition = {
+          lat: travelPlan.base_place.latitude,
+          lng: travelPlan.base_place.longitude,
+        };
+        const baseMarker = new google.maps.Marker({
+          position: basePosition,
+          map: mapRef.current,
+          title: travelPlan.base_place.name,
+          label: { text: 'B', color: '#fff', fontSize: '12px', fontWeight: 'bold' },
+          icon: {
+            path: google.maps.SymbolPath.CIRCLE,
+            fillColor: '#111827',
+            fillOpacity: 1,
+            strokeColor: '#FFFFFF',
+            strokeWeight: 2,
+            scale: 10,
+          },
+        });
+        planMarkersRef.current.set('base', baseMarker);
+        createHtmlPlanMarker(
+          basePosition,
+          'B',
+          '#111827',
+          `Base: ${travelPlan.base_place.name}`,
+          () => {
+            if (!mapRef.current || !infoWindowRef.current || !basePosition) return;
+            infoWindowRef.current.setContent(`
+              <div style="font-family:Arial,sans-serif;max-width:220px">
+                <div style="font-weight:700;font-size:14px;margin-bottom:4px">Base</div>
+                <div style="font-weight:600;font-size:14px">${travelPlan.base_place?.name || ''}</div>
+              </div>
+            `);
+            infoWindowRef.current.setPosition(basePosition);
+            infoWindowRef.current.open(mapRef.current);
+          }
+        );
+        bounds.extend(basePosition);
+        hasBounds = true;
+      }
+
+      travelPlan.days.forEach((day, dayArrayIndex) => {
+        const color = dayColors[dayArrayIndex % dayColors.length];
+        const shouldShowRoute = selectedPlanDayIndex === day.day_index;
+
+        day.stops.forEach((stop, stopIndex) => {
+          const latitude = stop.place.latitude;
+          const longitude = stop.place.longitude;
+          if (typeof latitude !== 'number' || typeof longitude !== 'number') return;
+
+          const markerKey = `${day.day_index}-${stopIndex}`;
+          const position = { lat: latitude, lng: longitude };
+          const marker = new google.maps.Marker({
+            position,
+            map: mapRef.current,
+            title: stop.place.name,
+            label: { text: String(stop.stop_number), color: '#fff', fontSize: '12px', fontWeight: 'bold' },
+            icon: {
+              path: 'M10 27c-.2 0-.2 0-.5-1-.3-.8-.7-2-1.6-3.5-1-1.5-2-2.7-3-3.8-2.2-2.8-3.9-5-3.9-8.8C1 4.9 5 1 10 1s9 4 9 8.9c0 3.9-1.8 6-4 8.8-1 1.2-1.9 2.4-2.8 3.8-1 1.5-1.4 2.7-1.6 3.5-.3 1-.4 1-.6 1Z',
+              fillColor: color,
+              fillOpacity: 1,
+              strokeColor: '#FFFFFF',
+              strokeWeight: 2,
+              scale: 1.25,
+              anchor: new google.maps.Point(10, 27),
+              labelOrigin: new google.maps.Point(10, 9),
+            },
+            zIndex: 2000 + stop.stop_number,
+          });
+
+          marker.addListener('click', () => {
+            onPlanStopClick?.(day.day_index, stopIndex);
+            if (infoWindowRef.current) {
+              infoWindowRef.current.setContent(`
+                <div style="font-family:Arial,sans-serif;max-width:240px">
+                  <div style="font-weight:700;font-size:14px;margin-bottom:4px">${day.label} - Stop ${stop.stop_number}</div>
+                  <div style="font-weight:600;font-size:14px;margin-bottom:4px">${stop.place.name}</div>
+                  <div style="font-size:12px;color:#5f6368;margin-bottom:4px">${stop.display_arrival_time || ''} to ${stop.display_departure_time || ''}</div>
+                  ${stop.place.recommendation ? `<div style="font-size:12px;color:#374151;line-height:1.4">${stop.place.recommendation}</div>` : ''}
+                </div>
+              `);
+              infoWindowRef.current.open(mapRef.current, marker);
+            }
+          });
+
+          planMarkersRef.current.set(markerKey, marker);
+          createHtmlPlanMarker(
+            position,
+            String(stop.stop_number),
+            color,
+            `${day.label} stop ${stop.stop_number}: ${stop.place.name}`,
+            () => {
+              onPlanStopClick?.(day.day_index, stopIndex);
+              if (!mapRef.current || !infoWindowRef.current) return;
+              infoWindowRef.current.setContent(`
+                <div style="font-family:Arial,sans-serif;max-width:240px">
+                  <div style="font-weight:700;font-size:14px;margin-bottom:4px">${day.label} - Stop ${stop.stop_number}</div>
+                  <div style="font-weight:600;font-size:14px;margin-bottom:4px">${stop.place.name}</div>
+                  <div style="font-size:12px;color:#5f6368;margin-bottom:4px">${stop.display_arrival_time || ''} to ${stop.display_departure_time || ''}</div>
+                  ${stop.place.recommendation ? `<div style="font-size:12px;color:#374151;line-height:1.4">${stop.place.recommendation}</div>` : ''}
+                </div>
+              `);
+              infoWindowRef.current.setPosition(position);
+              infoWindowRef.current.open(mapRef.current);
+            }
+          );
+          bounds.extend(position);
+          hasBounds = true;
+
+          if (shouldShowRoute && stopIndex > 0) {
+            const previousStop = day.stops[stopIndex - 1];
+            const previousLatitude = previousStop?.place.latitude;
+            const previousLongitude = previousStop?.place.longitude;
+            let routePath: google.maps.LatLngLiteral[] = [];
+
+            if (stop.transition_polyline) {
+              try {
+                routePath = decodePolyline(stop.transition_polyline);
+              } catch (error) {
+                console.warn('Failed to decode stop transition polyline:', error);
+              }
+            }
+
+            if (
+              routePath.length === 0 &&
+              typeof previousLatitude === 'number' &&
+              typeof previousLongitude === 'number'
+            ) {
+              routePath = [
+                { lat: previousLatitude, lng: previousLongitude },
+                position,
+              ];
+            }
+
+            if (routePath.length > 0) {
+              const routeShadow = new google.maps.Polyline({
+                path: routePath,
+                map: mapRef.current,
+                strokeColor: '#0F172A',
+                strokeOpacity: 0.35,
+                strokeWeight: 7,
+                zIndex: 1190,
+              });
+              const routeLine = new google.maps.Polyline({
+                path: routePath,
+                map: mapRef.current,
+                strokeColor: color,
+                strokeOpacity: 0.95,
+                strokeWeight: 4,
+                zIndex: 1200,
+                icons: [
+                  {
+                    icon: {
+                      path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+                      scale: 2.5,
+                      strokeColor: color,
+                      fillColor: color,
+                      fillOpacity: 1,
+                    },
+                    offset: '55%',
+                    repeat: '180px',
+                  },
+                ],
+              });
+              planPolylinesRef.current.push(routeShadow, routeLine);
+              routePath.forEach((point) => bounds.extend(point));
+              hasBounds = true;
+            }
+          }
+        });
+      });
+
+      if (hasBounds) {
+        mapRef.current.fitBounds(bounds, 72);
+      }
+    };
+
+    const idleListener = google.maps.event.addListenerOnce(mapRef.current, 'idle', renderPlannerOverlays);
+    renderPlannerOverlays();
+    fitPlannerBounds(travelPlan);
+    timers.push(window.setTimeout(renderPlannerOverlays, 150));
+    timers.push(window.setTimeout(() => fitPlannerBounds(travelPlan), 350));
+    timers.push(window.setTimeout(() => fitPlannerBounds(travelPlan), 900));
+
+    return () => {
+      cancelled = true;
+      google.maps.event.removeListener(idleListener);
+      timers.forEach((timer) => window.clearTimeout(timer));
+      clearPlanOverlays();
+    };
+  }, [travelPlan, selectedPlanDayIndex, onPlanStopClick, isMapReady]);
+
+  useEffect(() => {
+    if (!mapRef.current || !isMapReady || !travelPlan?.days?.length || !selectedPlanStop) return;
+
+    const marker = planMarkersRef.current.get(`${selectedPlanStop.dayIndex}-${selectedPlanStop.stopIndex}`);
+    if (!marker) return;
+
+    const position = marker.getPosition();
+    if (position) {
+      mapRef.current.panTo(position);
+      mapRef.current.setZoom(Math.max(mapRef.current.getZoom() || 13, 14));
+    }
+
+    const day = travelPlan.days.find((item) => item.day_index === selectedPlanStop.dayIndex);
+    const stop = day?.stops[selectedPlanStop.stopIndex];
+    if (stop && infoWindowRef.current) {
+      infoWindowRef.current.setContent(`
+        <div style="font-family:Arial,sans-serif;max-width:240px">
+          <div style="font-weight:700;font-size:14px;margin-bottom:4px">${day?.label || 'Day'} - Stop ${stop.stop_number}</div>
+          <div style="font-weight:600;font-size:14px;margin-bottom:4px">${stop.place.name}</div>
+          <div style="font-size:12px;color:#5f6368;margin-bottom:4px">${stop.display_arrival_time || ''} to ${stop.display_departure_time || ''}</div>
+          ${stop.place.recommendation ? `<div style="font-size:12px;color:#374151;line-height:1.4">${stop.place.recommendation}</div>` : ''}
+        </div>
+      `);
+      infoWindowRef.current.open(mapRef.current, marker);
+    }
+  }, [selectedPlanStop, travelPlan, isMapReady]);
 
   // Update map type
   useEffect(() => {
@@ -316,16 +756,16 @@ export default function MapView({
             <div style="font-size:12px;color:#5f6368;margin-bottom:2px;">${placeType.label}</div>
             ${place.vicinity ? `<div style="font-size:11px;color:#80868b;margin-top:6px;">${place.vicinity}</div>` : ''}
             ${rating}
+            <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.name || '')}&query_place_id=${place.place_id || ''}"
+              target="_blank" rel="noopener noreferrer"
+              style="display:inline-block;margin-top:10px;font-size:12px;color:#1a73e8;font-weight:500;text-decoration:none;">
+              View on Google Maps
+            </a>
             ${place.opening_hours?.open_now !== undefined ? `
               <div style="font-size:11px;margin-top:6px;color:${place.opening_hours.open_now ? '#188038' : '#d93025'};">
                 ${place.opening_hours.open_now ? '● Open now' : '● Closed'}
               </div>
             ` : ''}
-            <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.name || '')}&query_place_id=${place.place_id || ''}" 
-              target="_blank" rel="noopener noreferrer"
-              style="display:inline-block;margin-top:10px;font-size:12px;color:#1a73e8;font-weight:500;text-decoration:none;">
-              View on Google Maps ↗
-            </a>
           </div>
         `);
         infoWindowRef.current.open(mapRef.current, marker);
@@ -336,11 +776,10 @@ export default function MapView({
     console.log('Marker created. Total markers:', neighbourhoodMarkersRef.current.length);
   };
 
-  // Get user's current location and show on map
   const handleGetUserLocation = async () => {
     setLocationError(null);
     const result = await getCurrentLocation();
-    
+
     if (!result.success || !result.location) {
       setLocationError(result.error || 'Failed to get your location');
       return;
@@ -348,12 +787,10 @@ export default function MapView({
 
     setUserLocation(result.location);
 
-    // Remove existing user location marker
     if (userLocationMarkerRef.current) {
       userLocationMarkerRef.current.setMap(null);
     }
 
-    // Create user location marker
     if (mapRef.current) {
       userLocationMarkerRef.current = new google.maps.Marker({
         position: result.location,
@@ -370,31 +807,30 @@ export default function MapView({
         zIndex: 10000,
       });
 
-      // Pan to user location
       mapRef.current.panTo(result.location);
       mapRef.current.setZoom(14);
     }
   };
 
-  // Route from user location to all destinations
   const handleRouteToDestinations = async () => {
     if (!userLocation) {
-      alert('Please get your location first');
+      setLocationError('Please get your location first');
       return;
     }
 
     const destinations = locations
-      .filter(loc => loc.mapped && loc.latitude && loc.longitude)
-      .map(loc => ({ lat: loc.latitude!, lng: loc.longitude! }));
+      .filter((loc) => loc.mapped && typeof loc.latitude === 'number' && typeof loc.longitude === 'number')
+      .map((loc) => ({ lat: loc.latitude!, lng: loc.longitude! }));
 
     if (destinations.length === 0) {
-      alert('No destinations available');
+      setRouteInfo({ distance: 'No destinations', duration: 'Analyze a video first' });
+      setIsRoutingActive(true);
       return;
     }
 
+    setLocationError(null);
     setIsRoutingActive(true);
 
-    // Try driving first, fall back to transit for international routes
     let result = await getOptimizedRoute(
       userLocation,
       destinations,
@@ -417,11 +853,9 @@ export default function MapView({
       });
     } else {
       setRouteInfo({ distance: 'No route found', duration: 'Locations may be too far' });
-      setIsRoutingActive(true); // keep the clear button visible
     }
   };
 
-  // Clear route
   const handleClearRoute = () => {
     if (directionsRendererRef.current) {
       directionsRendererRef.current.setDirections({ routes: [] } as any);
@@ -459,19 +893,18 @@ export default function MapView({
       </div>
 
       {/* Neighbourhood Discovery Button */}
-      {showDiscoverButton && (
+      {showDiscoverButton && !travelPlan?.days?.length && (
         <button
           onClick={() => setShowNeighbourhoodModal(true)}
           className="absolute bottom-6 right-6 bg-gradient-to-r from-[#2C5F66] to-[#1A3A3F] text-white 
             px-6 py-3.5 rounded-lg text-sm font-semibold shadow-lg hover:shadow-xl 
             hover:-translate-y-0.5 transition-all duration-300"
         >
-          Discover Neighbourhood
+          🗺️ Discover Neighbourhood
         </button>
       )}
 
-      {/* Routing Controls */}
-      {showDiscoverButton && (
+      {showDiscoverButton && !travelPlan?.days?.length && (
         <div className="absolute bottom-6 left-6 flex flex-col gap-2">
           {locationError && (
             <div className="bg-red-500 text-white px-4 py-2 rounded-lg text-xs shadow-lg">
@@ -481,18 +914,14 @@ export default function MapView({
           {!userLocation ? (
             <button
               onClick={handleGetUserLocation}
-              className="bg-white text-gray-700 px-5 py-3 rounded-lg text-sm font-semibold 
-                shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all duration-300 
-                flex items-center gap-2"
+              className="bg-white text-gray-700 px-5 py-3 rounded-lg text-sm font-semibold shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all duration-300"
             >
               Get My Location
             </button>
           ) : !isRoutingActive ? (
             <button
               onClick={handleRouteToDestinations}
-              className="bg-gradient-to-r from-blue-500 to-blue-600 text-white px-5 py-3 
-                rounded-lg text-sm font-semibold shadow-lg hover:shadow-xl 
-                hover:-translate-y-0.5 transition-all duration-300 flex items-center gap-2"
+              className="bg-gradient-to-r from-blue-500 to-blue-600 text-white px-5 py-3 rounded-lg text-sm font-semibold shadow-lg hover:shadow-xl hover:-translate-y-0.5 transition-all duration-300"
             >
               Route to Destinations
             </button>
@@ -500,10 +929,9 @@ export default function MapView({
             <div className="flex flex-col gap-2">
               <button
                 onClick={handleClearRoute}
-                className="bg-red-500 text-white px-5 py-3 rounded-lg text-sm font-semibold 
-                  shadow-lg hover:shadow-xl hover:bg-red-600 transition-all duration-300"
+                className="bg-red-500 text-white px-5 py-3 rounded-lg text-sm font-semibold shadow-lg hover:shadow-xl hover:bg-red-600 transition-all duration-300"
               >
-                ✕ Clear Route
+                Clear Route
               </button>
               {routeInfo && (
                 <div className="bg-white px-4 py-3 rounded-lg shadow-lg text-sm">

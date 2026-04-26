@@ -16,22 +16,8 @@ interface ReviewsPanelProps {
   onAnalyzeClick: () => void;
 }
 
-interface Review {
-  author_name: string;
-  rating: number;
-  text: string;
-  relative_time_description: string;
-}
-
-interface PlaceResult {
-  name?: string;
-  rating?: number;
-  user_ratings_total?: number;
-  reviews?: Review[];
-}
-
 export default function ReviewsPanel({ selectedLocation, onAnalyzeClick }: ReviewsPanelProps) {
-  const [reviews, setReviews] = useState<PlaceResult | null>(null);
+  const [reviews, setReviews] = useState<google.maps.places.PlaceResult | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -120,7 +106,7 @@ export default function ReviewsPanel({ selectedLocation, onAnalyzeClick }: Revie
             {reviews.reviews.slice(0, 5).map((review, index) => {
               const initial = review.author_name?.charAt(0).toUpperCase() || '?';
               const stars = Array.from({ length: 5 }, (_, i) => (
-                <span key={i} className={i < review.rating ? 'star' : 'star empty'}>
+                <span key={i} className={i < (review.rating || 0) ? 'star' : 'star empty'}>
                   ★
                 </span>
               ));
@@ -143,7 +129,6 @@ export default function ReviewsPanel({ selectedLocation, onAnalyzeClick }: Revie
         )}
       </div>
 
-      {/* Analyze button */}
       <div className="px-4 py-4 border-t border-gray-200">
         <button
           onClick={onAnalyzeClick}
