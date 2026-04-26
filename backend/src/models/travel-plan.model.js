@@ -30,6 +30,14 @@ const placeSnapshotSchema = new mongoose.Schema({
   budget_level: String,
   recommendation: String,
   source_urls: [String],
+  ai_discovered: {
+    type: Boolean,
+    default: false
+  },
+  required: {
+    type: Boolean,
+    default: false
+  },
   enrichment_warning: String
 }, { _id: false });
 
@@ -83,6 +91,7 @@ const travelPlanSchema = new mongoose.Schema({
   candidates: [placeSnapshotSchema],
   days: [itineraryDaySchema],
   skipped_locations: [skippedLocationSchema],
+  planner_notes: [String],
   route_optimization_request: mongoose.Schema.Types.Mixed,
   route_optimization_response: mongoose.Schema.Types.Mixed,
   ai_enriched_at: Date,

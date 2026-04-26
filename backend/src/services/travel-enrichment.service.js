@@ -132,6 +132,106 @@ class TravelEnrichmentService {
     ].join('\n');
   }
 
+  buildDiscoveryPrompt({ city, existingPlaces, count, days, maxStopsPerDay }) {
+    const existing = existingPlaces.map((place) => ({
+      name: place.name,
+      city: place.city || city,
+      formatted_address: place.formatted_address || '',
+      tags: place.tags || place.types || []
+    }));
+
+    return [
+      'You are the master travel planning agent.',
+      'If the current itinerary does not have enough destinations, invoke the destination research worker.',
+      'The worker must use Google Search grounding when current public web information helps identify high-quality destinations.',
+      `City: ${city}`,
+      `Needed additional destinations: ${count}`,
+      `Trip length: ${days} day(s), ${maxStopsPerDay} stops per day.`,
+      'Avoid duplicates of the existing places.',
+      'Prefer a balanced mix of attractions, restaurants, museums, parks, markets, libraries, viewpoints, neighborhoods, and local landmarks.',
+      'Return only raw JSON. No markdown.',
+      'Schema:',
+      '{"destinations":[{"name":string,"city":string,"reason":string,"tags":[string],"estimated_visit_minutes":number,"budget_level":string,"budget_estimate":string,"source_urls":[string]}]}',
+      '',
+      JSON.stringify({ existing_places: existing }, null, 2)
+    ].join('\n');
+  }
+
+  normalizeDiscoveredDestination(rawDestination = {}, city) {
+    const duration = Number(rawDestination.estimated_visit_minutes ?? rawDestination.duration_minutes);
+    const tags = Array.isArray(rawDestination.tags)
+      ? rawDestination.tags.map((tag) => String(tag).trim()).filter(Boolean)
+      : [];
+    const sourceUrls = Array.isArray(rawDestination.source_urls)
+      ? rawDestination.source_urls.map((url) => String(url).trim()).filter(Boolean)
+      : [];
+
+    return {
+      source: 'ai-discovery',
+      ai_discovered: true,
+      required: false,
+      priority: false,
+      name: String(rawDestination.name || '').trim(),
+      city: String(rawDestination.city || city || '').trim(),
+      notes: rawDestination.reason ? String(rawDestination.reason).trim() : '',
+      recommendation: rawDestination.reason ? String(rawDestination.reason).trim() : '',
+      tags,
+      estimated_visit_minutes: Number.isFinite(duration)
+        ? Math.min(Math.max(Math.round(duration), 20), 240)
+        : undefined,
+      budget_level: rawDestination.budget_level ? String(rawDestination.budget_level).trim() : '',
+      budget_estimate: rawDestination.budget_estimate ? String(rawDestination.budget_estimate).trim() : '',
+      source_urls: sourceUrls
+    };
+  }
+
+  parseDestinationDiscovery(responseText, city) {
+    const parsed = gcpAIAgentService.parseJsonFromText(responseText);
+    const rawDestinations = Array.isArray(parsed.destinations)
+      ? parsed.destinations
+      : Array.isArray(parsed.places)
+        ? parsed.places
+        : Array.isArray(parsed.locations)
+          ? parsed.locations
+          : [];
+
+    return rawDestinations
+      .map((destination) => this.normalizeDiscoveredDestination(destination, city))
+      .filter((destination) => destination.name && destination.city);
+  }
+
+  async discoverDestinations({ city, existingPlaces, count, days, maxStopsPerDay }) {
+    if (count <= 0) {
+      return [];
+    }
+
+    const message = {
+      role: 'user',
+      parts: [
+        {
+          text: this.buildDiscoveryPrompt({
+            city,
+            existingPlaces,
+            count,
+            days,
+            maxStopsPerDay
+          })
+        }
+      ]
+    };
+
+    try {
+      const events = await gcpAIAgentService.queryAgent(message);
+      const responseText = this.collectEventText(events);
+      return this.parseDestinationDiscovery(responseText, city).slice(0, count);
+    } catch (error) {
+      const discoveryError = new Error(`Failed to discover additional destinations with AI agent: ${error.message}`);
+      discoveryError.code = 'DESTINATION_DISCOVERY_FAILED';
+      discoveryError.statusCode = error.response?.status || error.statusCode || 502;
+      throw discoveryError;
+    }
+  }
+
   async enrichPlaces(places, city) {
     const uncached = [];
     const enrichedByKey = new Map();

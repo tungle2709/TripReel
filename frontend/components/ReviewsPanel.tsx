@@ -13,9 +13,11 @@ interface Location {
 
 interface ReviewsPanelProps {
   selectedLocation: Location | null;
+  onAnalyzeClick: () => void;
+  onImageAnalyzeClick?: () => void;
 }
 
-export default function ReviewsPanel({ selectedLocation }: ReviewsPanelProps) {
+export default function ReviewsPanel({ selectedLocation, onAnalyzeClick, onImageAnalyzeClick }: ReviewsPanelProps) {
   const [reviews, setReviews] = useState<google.maps.places.PlaceResult | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -125,6 +127,29 @@ export default function ReviewsPanel({ selectedLocation }: ReviewsPanelProps) {
               );
             })}
           </>
+        )}
+      </div>
+
+      <div className="px-4 py-4 border-t border-gray-200 flex flex-col gap-2">
+        <button
+          onClick={onAnalyzeClick}
+          className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-[#010101] text-white rounded-lg text-sm font-semibold hover:bg-gray-800 transition"
+        >
+          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M19.59 6.69a4.83 4.83 0 01-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 01-2.88 2.5 2.89 2.89 0 01-2.89-2.89 2.89 2.89 0 012.89-2.89c.28 0 .54.04.79.1V9.01a6.33 6.33 0 00-.79-.05 6.34 6.34 0 00-6.34 6.34 6.34 6.34 0 006.34 6.34 6.34 6.34 0 006.33-6.34V8.69a8.18 8.18 0 004.78 1.52V6.76a4.85 4.85 0 01-1.01-.07z" fill="white"/>
+          </svg>
+          Analyze TikTok Video
+        </button>
+        {onImageAnalyzeClick && (
+          <button
+            onClick={onImageAnalyzeClick}
+            className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 transition"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            Identify Location from Image
+          </button>
         )}
       </div>
     </div>

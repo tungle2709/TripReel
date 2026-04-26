@@ -267,6 +267,66 @@ app.post('/api/analyze-video', async (req, res) => {
   }
 });
 
+// Autocomplete Google-backed cities for planner city selection
+app.post('/api/places/cities', async (req, res) => {
+  try {
+    const { input, limit } = req.body;
+
+    if (!input) {
+      return res.status(400).json({
+        success: false,
+        error: 'MISSING_INPUT',
+        message: 'input is required in request body'
+      });
+    }
+
+    const cities = await googleMapsService.autocompleteCities(input, { limit });
+
+    res.json({
+      success: true,
+      cities
+    });
+  } catch (error) {
+    console.error('[API] Error autocompleting cities:', error.message);
+
+    res.status(error.statusCode || error.response?.status || 500).json({
+      success: false,
+      error: error.code || 'CITY_AUTOCOMPLETE_ERROR',
+      message: error.response?.data?.error?.message || error.message
+    });
+  }
+});
+
+// Resolve a Google Place ID into normalized place details
+app.post('/api/places/details', async (req, res) => {
+  try {
+    const { place_id } = req.body;
+
+    if (!place_id) {
+      return res.status(400).json({
+        success: false,
+        error: 'MISSING_PLACE_ID',
+        message: 'place_id is required in request body'
+      });
+    }
+
+    const place = await googleMapsService.getPlaceDetails(place_id);
+
+    res.json({
+      success: true,
+      place
+    });
+  } catch (error) {
+    console.error('[API] Error fetching place details:', error.message);
+
+    res.status(error.statusCode || error.response?.status || 500).json({
+      success: false,
+      error: error.code || 'PLACE_DETAILS_ERROR',
+      message: error.response?.data?.error?.message || error.message
+    });
+  }
+});
+
 // Search Google Places for planner manual additions and hotel/base selection
 app.post('/api/places/search', async (req, res) => {
   try {

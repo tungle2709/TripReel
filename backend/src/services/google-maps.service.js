@@ -10,6 +10,7 @@ class GoogleMapsService {
     this.apiKey = process.env.GOOGLE_MAPS_API_KEY;
     this.endpoint = 'https://maps.googleapis.com/maps/api/place/findplacefromtext/json';
     this.placesTextSearchEndpoint = 'https://places.googleapis.com/v1/places:searchText';
+    this.placesAutocompleteEndpoint = 'https://places.googleapis.com/v1/places:autocomplete';
     this.placesDetailsEndpoint = 'https://places.googleapis.com/v1/places';
     this.placesFieldMask = [
       'places.id',
@@ -30,6 +31,12 @@ class GoogleMapsService {
       'primaryType',
       'priceLevel',
       'rating'
+    ].join(',');
+    this.cityAutocompleteFieldMask = [
+      'suggestions.placePrediction.placeId',
+      'suggestions.placePrediction.text.text',
+      'suggestions.placePrediction.structuredFormat.mainText.text',
+      'suggestions.placePrediction.structuredFormat.secondaryText.text'
     ].join(',');
   }
 
@@ -187,6 +194,58 @@ class GoogleMapsService {
         };
       })
       .filter((place) => place.name && place.mapped);
+  }
+
+  async autocompleteCities(input, options = {}) {
+    if (!this.apiKey) {
+      const error = new Error('GOOGLE_MAPS_API_KEY is not set');
+      error.code = 'GOOGLE_MAPS_KEY_MISSING';
+      error.statusCode = 500;
+      throw error;
+    }
+
+    const textInput = String(input || '').trim();
+    if (!textInput) {
+      const error = new Error('input is required');
+      error.code = 'MISSING_INPUT';
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const response = await axios.post(
+      this.placesAutocompleteEndpoint,
+      {
+        input: textInput,
+        includedPrimaryTypes: ['(cities)']
+      },
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': this.apiKey,
+          'X-Goog-FieldMask': this.cityAutocompleteFieldMask
+        },
+        timeout: 15000
+      }
+    );
+
+    const limit = Math.min(Math.max(Number(options.limit) || 5, 1), 5);
+
+    return (response.data?.suggestions || [])
+      .map((suggestion) => {
+        const prediction = suggestion.placePrediction || {};
+        const text = prediction.text?.text || '';
+        const name = prediction.structuredFormat?.mainText?.text || text.split(',')[0] || '';
+        const secondaryText = prediction.structuredFormat?.secondaryText?.text || text.replace(name, '').replace(/^,\s*/, '');
+
+        return {
+          place_id: prediction.placeId || '',
+          name: String(name).trim(),
+          text: String(text || name).trim(),
+          secondary_text: String(secondaryText || '').trim()
+        };
+      })
+      .filter((city) => city.place_id && city.name)
+      .slice(0, limit);
   }
 
   async getPlaceDetails(placeId) {

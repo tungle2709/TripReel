@@ -4,7 +4,7 @@ import { RouteOptimizationService } from '../src/services/route-optimization.ser
 const service = new RouteOptimizationService();
 
 const torontoPlaces = [
-  ['p1', 'The Distillery District', 43.6503, -79.3596, true, 120],
+  ['p1', 'The Distillery District', 43.6503, -79.3596, true, 120, true],
   ['p2', 'Casa Loma', 43.6780, -79.4094, true, 120],
   ['p3', 'Kensington Market', 43.6545, -79.4015, false, 90],
   ['p4', 'Toronto Island', 43.6205, -79.3787, false, 180],
@@ -12,13 +12,14 @@ const torontoPlaces = [
   ['p6', 'The Hockey Hall of Fame', 43.6469, -79.3772, false, 90],
   ['p7', 'Toronto Harbourfront', 43.6387, -79.3817, false, 90],
   ['p8', 'The Legislative Assembly of Ontario', 43.6625, -79.3914, false, 75]
-].map(([placeId, name, latitude, longitude, priority, estimatedVisitMinutes]) => ({
+].map(([placeId, name, latitude, longitude, priority, estimatedVisitMinutes, required]) => ({
   place_id: placeId,
   name,
   city: 'Toronto',
   latitude,
   longitude,
   priority,
+  required: Boolean(required),
   estimated_visit_minutes: estimatedVisitMinutes,
   tags: ['attraction']
 }));
@@ -45,8 +46,8 @@ assert.equal(request.model.vehicles.length, 2, 'creates one vehicle per day');
 assert.equal(request.model.shipments.length, 8, 'creates one shipment per Toronto location');
 assert.equal(request.model.vehicles[0].loadLimits.stop_count.maxLoad, '4', 'enforces max stops per day');
 assert.equal(request.model.vehicles[0].travelMode, 'DRIVING');
-assert.equal(request.model.shipments[0].penaltyCost, 100000, 'priority stops get high skip penalty');
-assert.equal(request.model.shipments[2].penaltyCost, 5000, 'flexible stops get normal skip penalty');
+assert.equal(request.model.shipments[0].penaltyCost, undefined, 'required stops are mandatory');
+assert.equal(request.model.shipments[2].penaltyCost, 25000, 'flexible stops get normal skip penalty');
 assert.equal(request.model.shipments[0].pickups[0].duration, '7200s', 'uses AI visit duration in seconds');
 assert.equal(request.considerRoadTraffic, true);
 assert.equal(request.populateTransitionPolylines, true);
