@@ -5,6 +5,7 @@ import MapView from "@/components/MapView";
 import LocationSidebar from "@/components/LocationSidebar";
 import ReviewsPanel from "@/components/ReviewsPanel";
 import Header from "@/components/Header";
+import UrlModal from "@/components/UrlModal";
 
 interface Location {
   name: string;
@@ -41,6 +42,7 @@ export default function HomePage() {
   const [currentAnalysis, setCurrentAnalysis] = useState<AnalysisData | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [history, setHistory] = useState<AnalysisData[]>([]);
+  const [showUrlModal, setShowUrlModal] = useState(false);
 
   useEffect(() => {
     loadHistory();
@@ -91,6 +93,7 @@ export default function HomePage() {
       setCurrentAnalysis(data);
       setSelectedIndex(null);
       setError(null);
+      setShowUrlModal(false);
       loadHistory();
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Analysis failed.';
@@ -111,11 +114,7 @@ export default function HomePage() {
   return (
     <div className="flex flex-col h-screen">
       {/* Header */}
-      <Header 
-        onAnalyze={handleAnalyze}
-        isProcessing={isProcessing}
-        error={error}
-      />
+      <Header />
 
       {/* Main content */}
       <div className="flex flex-1 overflow-hidden">
@@ -141,8 +140,20 @@ export default function HomePage() {
         </div>
 
         {/* Right reviews panel */}
-        <ReviewsPanel selectedLocation={selectedLocation} />
+        <ReviewsPanel
+          selectedLocation={selectedLocation}
+          onAnalyzeClick={() => { setError(null); setShowUrlModal(true); }}
+        />
       </div>
+
+      {/* URL Modal */}
+      <UrlModal
+        isOpen={showUrlModal}
+        onClose={() => { setShowUrlModal(false); setError(null); }}
+        onSubmit={handleAnalyze}
+        error={error}
+        isProcessing={isProcessing}
+      />
     </div>
   );
 }
