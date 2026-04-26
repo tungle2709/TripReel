@@ -1,5 +1,5 @@
 {
-  "name": "tiktok-travel-map",
+  "name": "tripreel",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -9,6 +9,7 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@elevenlabs/react": "1.2.1",
     "next": "14.2.5",
     "react": "^18",
     "react-dom": "^18"

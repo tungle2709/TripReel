@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import Providers from "@/components/Providers";
 
 export const metadata: Metadata = {
-  title: "TikTok Travel Video Analyzer",
+  title: "TripReel",
   description: "Discover travel locations from TikTok videos",
 };
 
@@ -20,7 +21,11 @@ export default function RootLayout({
           defer
         />
       </head>
-      <body>{children}</body>
+      <body>
+        <Providers>
+          {children}
+        </Providers>
+      </body>
     </html>
   );
 }

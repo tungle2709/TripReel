@@ -4,7 +4,7 @@
  */
 
 const ELEVENLABS_API_KEY = process.env.NEXT_PUBLIC_ELEVENLABS_API_KEY;
-const ELEVENLABS_VOICE_ID = process.env.NEXT_PUBLIC_ELEVENLABS_VOICE_ID || '21m00Tcm4TlvDq8ikWAM'; // Rachel voice
+const ELEVENLABS_VOICE_ID = process.env.NEXT_PUBLIC_ELEVENLABS_VOICE_ID || 'SAz9YHcvj6GT2YYXdXww'; // River - Relaxed, Neutral, Informative
 
 export interface VoiceOptions {
   text: string;
@@ -21,10 +21,9 @@ export interface ConversationMessage {
 /**
  * Generate speech from text using ElevenLabs API
  */
-export async function textToSpeech(options: VoiceOptions): Promise<Blob | null> {
+export async function textToSpeech(options: VoiceOptions): Promise<Blob> {
   if (!ELEVENLABS_API_KEY) {
-    console.error('ElevenLabs API key not configured');
-    return null;
+    throw new Error('ElevenLabs API key not configured. Add NEXT_PUBLIC_ELEVENLABS_API_KEY to .env.local');
   }
 
   const {
@@ -34,36 +33,33 @@ export async function textToSpeech(options: VoiceOptions): Promise<Blob | null> 
     similarityBoost = 0.75,
   } = options;
 
-  try {
-    const response = await fetch(
-      `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`,
-      {
-        method: 'POST',
-        headers: {
-          'Accept': 'audio/mpeg',
-          'Content-Type': 'application/json',
-          'xi-api-key': ELEVENLABS_API_KEY,
+  const response = await fetch(
+    `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`,
+    {
+      method: 'POST',
+      headers: {
+        'Accept': 'audio/mpeg',
+        'Content-Type': 'application/json',
+        'xi-api-key': ELEVENLABS_API_KEY,
+      },
+      body: JSON.stringify({
+        text,
+        model_id: 'eleven_multilingual_v2',
+        voice_settings: {
+          stability,
+          similarity_boost: similarityBoost,
         },
-        body: JSON.stringify({
-          text,
-          model_id: 'eleven_monolingual_v1',
-          voice_settings: {
-            stability,
-            similarity_boost: similarityBoost,
-          },
-        }),
-      }
-    );
-
-    if (!response.ok) {
-      throw new Error(`ElevenLabs API error: ${response.status}`);
+      }),
     }
+  );
 
-    return await response.blob();
-  } catch (error) {
-    console.error('Text-to-speech error:', error);
-    return null;
+  if (!response.ok) {
+    const errorBody = await response.text();
+    console.error('ElevenLabs API error body:', errorBody);
+    throw new Error(`ElevenLabs API error ${response.status}: ${errorBody}`);
   }
+
+  return await response.blob();
 }
 
 /**

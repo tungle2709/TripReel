@@ -896,11 +896,9 @@ export default function MapView({
       {showDiscoverButton && !travelPlan?.days?.length && (
         <button
           onClick={() => setShowNeighbourhoodModal(true)}
-          className="absolute bottom-6 right-6 bg-gradient-to-r from-[#2C5F66] to-[#1A3A3F] text-white 
-            px-6 py-3.5 rounded-lg text-sm font-semibold shadow-lg hover:shadow-xl 
-            hover:-translate-y-0.5 transition-all duration-300"
+          className="absolute bottom-6 right-6 bg-white text-gray-700 px-5 py-3 rounded-lg text-sm font-semibold shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all duration-300"
         >
-          🗺️ Discover Neighbourhood
+          Discover Neighbourhood
         </button>
       )}
 
