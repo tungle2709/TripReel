@@ -64,7 +64,7 @@ export default function ImageAnalyzeModal({
         <div className="flex items-center justify-between mb-5">
           <div>
             <h2 className="text-lg font-semibold text-gray-900">Identify Location from Image</h2>
-            <p className="text-xs text-gray-500 mt-0.5">Upload a photo - we'll find where it is</p>
+            <p className="text-xs text-gray-500 mt-0.5">Upload a photo — we'll find where it is</p>
           </div>
           <button onClick={onClose} disabled={isProcessing} className="text-gray-400 hover:text-gray-600 transition">
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -84,7 +84,7 @@ export default function ImageAnalyzeModal({
               dragging ? "border-blue-500 bg-blue-50" : "border-gray-300 hover:border-blue-400 hover:bg-gray-50"
             }`}
           >
-            <div className="text-4xl mb-3">Image</div>
+            <div className="text-4xl mb-3">🖼️</div>
             <p className="text-sm font-medium text-gray-700">Drop an image here</p>
             <p className="text-xs text-gray-400 mt-1">or click to browse</p>
             <p className="text-xs text-gray-400 mt-3">JPG, PNG, WEBP supported</p>
@@ -97,7 +97,7 @@ export default function ImageAnalyzeModal({
               onClick={() => { setPreview(null); setBase64(null); }}
               className="absolute top-2 right-2 bg-black/50 text-white rounded-full w-7 h-7 flex items-center justify-center text-sm hover:bg-black/70 transition"
             >
-              x
+              ✕
             </button>
           </div>
         )}
