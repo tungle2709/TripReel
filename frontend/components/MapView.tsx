@@ -321,6 +321,11 @@ export default function MapView({
                 ${place.opening_hours.open_now ? '● Open now' : '● Closed'}
               </div>
             ` : ''}
+            <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.name || '')}&query_place_id=${place.place_id || ''}" 
+              target="_blank" rel="noopener noreferrer"
+              style="display:inline-block;margin-top:10px;font-size:12px;color:#1a73e8;font-weight:500;text-decoration:none;">
+              View on Google Maps ↗
+            </a>
           </div>
         `);
         infoWindowRef.current.open(mapRef.current, marker);
