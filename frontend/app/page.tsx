@@ -1,22 +1,32 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import MapView from "@/components/MapView";
 import LocationSidebar from "@/components/LocationSidebar";
 import ReviewsPanel from "@/components/ReviewsPanel";
 import Header from "@/components/Header";
+import TravelPlannerPanel, { TravelPlanData } from "@/components/TravelPlannerPanel";
 
 interface Location {
+  source?: string;
+  source_analysis_id?: string;
+  place_id?: string;
   name: string;
   city?: string;
   formatted_address?: string;
   latitude?: number;
   longitude?: number;
   mapped: boolean;
+  types?: string[];
+  primary_type?: string;
+  price_level?: string;
+  rating?: number;
+  priority?: boolean;
 }
 
 interface AnalysisData {
   success: boolean;
+  _id?: string;
   author?: string;
   caption?: string;
   cached?: boolean;
@@ -36,6 +46,9 @@ export default function HomePage() {
   const [currentAnalysis, setCurrentAnalysis] = useState<AnalysisData | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [history, setHistory] = useState<AnalysisData[]>([]);
+  const [activeTab, setActiveTab] = useState<'locations' | 'history' | 'planner'>('locations');
+  const [activeTravelPlan, setActiveTravelPlan] = useState<TravelPlanData | null>(null);
+  const [selectedPlanStop, setSelectedPlanStop] = useState<{ dayIndex: number; stopIndex: number } | null>(null);
 
   useEffect(() => {
     loadHistory();
@@ -76,6 +89,9 @@ export default function HomePage() {
 
       setCurrentAnalysis(data);
       setSelectedIndex(null);
+      setActiveTravelPlan(null);
+      setSelectedPlanStop(null);
+      setActiveTab('locations');
       setError(null);
       loadHistory();
     } catch (err) {
@@ -89,10 +105,17 @@ export default function HomePage() {
   const handleHistorySelect = (analysis: AnalysisData) => {
     setCurrentAnalysis(analysis);
     setSelectedIndex(null);
+    setActiveTravelPlan(null);
+    setSelectedPlanStop(null);
   };
+
+  const handlePlanStopClick = useCallback((dayIndex: number, stopIndex: number) => {
+    setSelectedPlanStop({ dayIndex, stopIndex });
+  }, []);
 
   const locations = currentAnalysis?.locations || [];
   const selectedLocation = selectedIndex !== null ? locations[selectedIndex] : null;
+  const isPlannerActive = activeTab === 'planner';
 
   return (
     <div className="flex flex-col h-screen">
@@ -107,27 +130,49 @@ export default function HomePage() {
       <div className="flex flex-1 overflow-hidden">
         {/* Left sidebar */}
         <LocationSidebar
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
           currentAnalysis={currentAnalysis}
           locations={locations}
           selectedIndex={selectedIndex}
           onSelect={setSelectedIndex}
           history={history}
           onHistorySelect={handleHistorySelect}
+          plannerContent={
+            <TravelPlannerPanel
+              apiBaseUrl={API_BASE_URL}
+              currentAnalysis={currentAnalysis}
+              locations={locations}
+              history={history}
+              activePlan={activeTravelPlan}
+              onPlanGenerated={(plan) => {
+                setActiveTravelPlan(plan);
+                setSelectedPlanStop(null);
+                setActiveTab('planner');
+              }}
+              onPlanStopSelect={(dayIndex, stopIndex) => {
+                setSelectedPlanStop({ dayIndex, stopIndex });
+              }}
+            />
+          }
         />
 
         {/* Map container */}
-        <div className="flex-1 flex items-center justify-center p-8 bg-gradient-to-br from-blue-50 via-white to-purple-50">
-          <div className="w-full max-w-[900px] h-full max-h-[650px] rounded-[32px] overflow-hidden shadow-2xl border-3 border-white">
+        <div className={`flex-1 flex items-center justify-center bg-gradient-to-br from-blue-50 via-white to-purple-50 ${isPlannerActive ? 'p-5' : 'p-8'}`}>
+          <div className={`w-full h-full overflow-hidden shadow-2xl border-3 border-white ${isPlannerActive ? 'max-w-none max-h-none rounded-2xl' : 'max-w-[900px] max-h-[650px] rounded-[32px]'}`}>
             <MapView
               locations={locations}
               selectedIndex={selectedIndex}
               onPinClick={setSelectedIndex}
+              travelPlan={isPlannerActive ? activeTravelPlan : null}
+              selectedPlanStop={selectedPlanStop}
+              onPlanStopClick={handlePlanStopClick}
             />
           </div>
         </div>
 
         {/* Right reviews panel */}
-        <ReviewsPanel selectedLocation={selectedLocation} />
+        {!isPlannerActive && <ReviewsPanel selectedLocation={selectedLocation} />}
       </div>
     </div>
   );

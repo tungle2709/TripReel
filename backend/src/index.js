@@ -7,6 +7,7 @@ import analysisService from './services/analysis.service.js';
 import videoDownloadService from './services/video-download.service.js';
 import gcpAIAgentService from './services/gcp-ai-agent.service.js';
 import googleMapsService from './services/google-maps.service.js';
+import travelPlanService from './services/travel-plan.service.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -261,6 +262,108 @@ app.post('/api/analyze-video', async (req, res) => {
     res.status(error.statusCode || 500).json({
       success: false,
       error: error.code || 'INTERNAL_ERROR',
+      message: error.message
+    });
+  }
+});
+
+// Search Google Places for planner manual additions and hotel/base selection
+app.post('/api/places/search', async (req, res) => {
+  try {
+    const { query, city, limit } = req.body;
+
+    if (!query) {
+      return res.status(400).json({
+        success: false,
+        error: 'MISSING_QUERY',
+        message: 'query is required in request body'
+      });
+    }
+
+    const places = await googleMapsService.searchPlaces(query, { city, limit });
+
+    res.json({
+      success: true,
+      places
+    });
+  } catch (error) {
+    console.error('[API] Error searching places:', error.message);
+
+    res.status(error.statusCode || error.response?.status || 500).json({
+      success: false,
+      error: error.code || 'PLACES_SEARCH_ERROR',
+      message: error.message
+    });
+  }
+});
+
+// Generate and persist an optimized multi-day travel plan
+app.post('/api/travel-plans', async (req, res) => {
+  try {
+    if (!database.isConnected) {
+      return res.status(503).json({
+        success: false,
+        error: 'DATABASE_UNAVAILABLE',
+        message: 'Database is not connected'
+      });
+    }
+
+    const plan = await travelPlanService.createPlan(req.body);
+    res.json(plan);
+  } catch (error) {
+    console.error('[API] Error creating travel plan:', error.message);
+    if (error.response?.data) {
+      console.error('[API] Route/Places response:', JSON.stringify(error.response.data, null, 2));
+    }
+
+    res.status(error.statusCode || error.response?.status || 500).json({
+      success: false,
+      error: error.code || error.response?.data?.error?.status || 'TRAVEL_PLAN_ERROR',
+      message: error.response?.data?.error?.message || error.message
+    });
+  }
+});
+
+app.get('/api/travel-plans', async (req, res) => {
+  try {
+    if (!database.isConnected) {
+      return res.status(503).json({
+        success: false,
+        error: 'DATABASE_UNAVAILABLE',
+        message: 'Database is not connected'
+      });
+    }
+
+    const { limit, skip } = req.query;
+    const result = await travelPlanService.getPlans({ limit, skip });
+    res.json(result);
+  } catch (error) {
+    console.error('[API] Error fetching travel plans:', error.message);
+    res.status(error.statusCode || 500).json({
+      success: false,
+      error: error.code || 'FETCH_TRAVEL_PLANS_ERROR',
+      message: error.message
+    });
+  }
+});
+
+app.get('/api/travel-plans/:id', async (req, res) => {
+  try {
+    if (!database.isConnected) {
+      return res.status(503).json({
+        success: false,
+        error: 'DATABASE_UNAVAILABLE',
+        message: 'Database is not connected'
+      });
+    }
+
+    const result = await travelPlanService.getPlanById(req.params.id);
+    res.json(result);
+  } catch (error) {
+    console.error('[API] Error fetching travel plan:', error.message);
+    res.status(error.statusCode || 500).json({
+      success: false,
+      error: error.code || 'FETCH_TRAVEL_PLAN_ERROR',
       message: error.message
     });
   }
