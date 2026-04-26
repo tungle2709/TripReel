@@ -1,1 +1,26 @@
+# Environment files
+.env
+.env.local
+.env*.local
+frontend/.env
+frontend/.env.local
+
+# IDE and editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Kiro specs
+.kiro/
+
+# Project instructions
+Instructions/
+
+# Temp files
 tmp/
+.kiro_tmp/
+
+# OS
+.DS_Store
+Thumbs.db
