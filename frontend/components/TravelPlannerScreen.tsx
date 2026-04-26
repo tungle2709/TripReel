@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { PlannerPlace, TravelPlanData } from "./TravelPlannerPanel";
 
 interface AnalysisData {
-  _id: string;
+  _id?: string;
   tiktok_url?: string;
   author?: string;
   caption?: string;
@@ -173,14 +173,14 @@ export default function TravelPlannerScreen({
   };
 
   const inputCls = "w-full rounded-lg border border-white/20 bg-white/10 px-3 py-2.5 text-sm text-white placeholder:text-white/40 outline-none backdrop-blur-sm transition-all duration-200 focus:border-white/40 focus:bg-white/15 focus:ring-2 focus:ring-white/20 focus:scale-105 hover:bg-white/12 hover:border-white/30";
-  const dropdownCls = "absolute left-0 right-0 z-30 mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-gray-100 bg-white shadow-2xl";
+  const dropdownCls = "absolute left-0 right-0 z-[80] mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-gray-100 bg-white shadow-2xl";
   const dropdownItemCls = "block w-full px-3 py-2.5 text-left transition-colors duration-100 hover:bg-blue-50 first:rounded-t-xl last:rounded-b-xl";
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-gray-50">
 
       {/* ── DARK HEADER WITH 5 CONFIG FIELDS ── */}
-      <div className="relative shrink-0 px-8 py-6 overflow-hidden" style={{ background: "linear-gradient(135deg, #1f2937 0%, #111827 100%)" }}>
+      <div className="relative z-20 shrink-0 overflow-visible px-8 py-6" style={{ background: "linear-gradient(135deg, #1f2937 0%, #111827 100%)" }}>
         {/* Grid overlay */}
         <div className="pointer-events-none absolute inset-0 opacity-[0.03]" style={{ backgroundImage: "linear-gradient(white 1px, transparent 1px), linear-gradient(90deg, white 1px, transparent 1px)", backgroundSize: "40px 40px" }} />
         
@@ -300,7 +300,7 @@ export default function TravelPlannerScreen({
       </div>
 
       {/* ── MAIN CONTENT: TABS + SIDEBAR ── */}
-      <div className="flex flex-1 overflow-hidden">
+      <div className="relative z-10 flex flex-1 overflow-hidden">
         
         {/* Left: Tabbed content */}
         <div className="flex flex-1 flex-col overflow-hidden">

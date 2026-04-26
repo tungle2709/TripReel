@@ -61,6 +61,83 @@ class AnalysisService {
     }
   }
 
+  async getImageAnalysisByHash(imageHash) {
+    if (!imageHash) {
+      return null;
+    }
+
+    const analysis = await Analysis.findOne({
+      source_type: 'image',
+      source_key: imageHash
+    }).lean();
+
+    return analysis || await Analysis.findOne({ tiktok_url: `vision:${imageHash}` }).lean();
+  }
+
+  async saveImageAnalysis({ imageHash, mimeType, sizeBytes, visionResult, agentResult = null, resolver = 'cloud-vision', location }) {
+    try {
+      const existing = await this.getImageAnalysisByHash(imageHash);
+
+      if (existing) {
+        console.log('[Analysis] Found existing image analysis, returning cached version');
+        return {
+          ...existing,
+          cached: true
+        };
+      }
+
+      const analysis = new Analysis({
+        tiktok_url: `vision:${imageHash}`,
+        source_type: 'image',
+        source_key: imageHash,
+        author: 'Google Cloud Vision',
+        caption: `Image location: ${location.name || visionResult.description}`,
+        timestamp: new Date(),
+        is_valid: true,
+        reason: 'Identified landmark from uploaded image.',
+        geocoded_at: new Date(),
+        locations: [
+          {
+            ...location,
+            name: location.name || visionResult.description,
+            city: location.city || 'Unknown',
+            latitude: Number(location.latitude ?? visionResult.latitude),
+            longitude: Number(location.longitude ?? visionResult.longitude),
+            mapped: true
+          }
+        ],
+        metadata: {
+          imageHash,
+          imageMimeType: mimeType,
+          imageSizeBytes: sizeBytes,
+          visionDescription: visionResult.description,
+          visionScore: visionResult.score,
+          visionMid: visionResult.mid,
+          imageResolver: resolver,
+          imageAgentReason: agentResult?.reason || '',
+          imageAgentCandidates: (agentResult?.candidates || []).slice(0, 3)
+        }
+      });
+
+      const saved = await analysis.save();
+      console.log(`[Analysis] Saved image analysis with ID: ${saved._id}`);
+      return saved.toObject();
+    } catch (error) {
+      if (error.code === 11000) {
+        const existing = await this.getImageAnalysisByHash(imageHash);
+        if (existing) {
+          return {
+            ...existing,
+            cached: true
+          };
+        }
+      }
+
+      console.error('[Analysis] Error saving image analysis:', error.message);
+      throw error;
+    }
+  }
+
   /**
    * Get all analyses
    * @param {Object} options - Query options (limit, skip)

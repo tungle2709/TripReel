@@ -307,6 +307,29 @@ class GCPAIAgentService {
     return this.normalizeAnalysisResult(this.parseJsonFromText(combinedText));
   }
 
+  collectTextFromEvents(events = []) {
+    const textParts = [];
+
+    for (const event of events) {
+      if (!event || event.author === 'user' || event.content?.role === 'user') {
+        continue;
+      }
+
+      if (typeof event.output === 'string') {
+        textParts.push(event.output);
+      }
+
+      const parts = event.content?.parts || [];
+      for (const part of parts) {
+        if (typeof part.text === 'string') {
+          textParts.push(part.text);
+        }
+      }
+    }
+
+    return textParts.join('').trim();
+  }
+
   /**
    * Recursively find an object that already matches the analysis response shape.
    * @param {any} value - Candidate value
@@ -383,6 +406,94 @@ class GCPAIAgentService {
       reason: result.reason ? String(result.reason) : '',
       locations: isValid ? locations : []
     };
+  }
+
+  buildImageLocationMessage(imageBase64, mimeType, visionContext = {}) {
+    const prompt = [
+      'You are the image location reasoning worker for a travel map app.',
+      'Use the uploaded image plus Cloud Vision signals to identify the most likely real-world destination.',
+      'If Cloud Vision did not return a formal landmark, reason from visible signs, murals, street clues, OCR text, web detection hints, and recognizable city context.',
+      'Use Google Search grounding when it helps verify the destination.',
+      'Return only raw JSON. No markdown.',
+      'Schema:',
+      '{"is_valid":boolean,"reason":string,"candidates":[{"name":string,"city":string,"country":string,"query":string,"confidence":number,"evidence":string}]}',
+      'Rules:',
+      '- Provide up to 3 candidates, best first.',
+      '- query should be a concise Google Maps search query such as "Graffiti Alley Toronto".',
+      '- confidence is 0 to 1.',
+      '- If the image is too ambiguous, return is_valid false with an empty candidates array.',
+      '',
+      'Cloud Vision context:',
+      JSON.stringify(visionContext, null, 2)
+    ].join('\n');
+
+    return {
+      role: 'user',
+      parts: [
+        { text: prompt },
+        {
+          inlineData: {
+            mimeType,
+            data: imageBase64
+          }
+        }
+      ]
+    };
+  }
+
+  normalizeImageLocationResult(result = {}) {
+    const isValid = result.is_valid ?? result.isValid;
+    const rawCandidates = Array.isArray(result.candidates)
+      ? result.candidates
+      : Array.isArray(result.locations)
+        ? result.locations
+        : Array.isArray(result.places)
+          ? result.places
+          : [];
+
+    const candidates = rawCandidates
+      .map((candidate) => {
+        const name = String(candidate.name || '').trim();
+        const city = String(candidate.city || '').trim();
+        const country = String(candidate.country || '').trim();
+        const query = String(candidate.query || [name, city, country].filter(Boolean).join(' ')).trim();
+        const confidence = Number(candidate.confidence ?? candidate.score);
+
+        return {
+          name,
+          city,
+          country,
+          query,
+          confidence: Number.isFinite(confidence) ? Math.min(Math.max(confidence, 0), 1) : undefined,
+          evidence: candidate.evidence ? String(candidate.evidence).trim() : ''
+        };
+      })
+      .filter((candidate) => candidate.name || candidate.query);
+
+    return {
+      is_valid: typeof isValid === 'boolean' ? isValid : candidates.length > 0,
+      reason: result.reason ? String(result.reason).trim() : '',
+      candidates
+    };
+  }
+
+  parseImageLocationFromEvents(events) {
+    const text = this.collectTextFromEvents(events);
+    if (!text) {
+      throw new Error('AI agent returned no text output for image location');
+    }
+
+    return this.normalizeImageLocationResult(this.parseJsonFromText(text));
+  }
+
+  async identifyImageLocation({ imageBase64, mimeType, visionContext }) {
+    console.log('[GCP AI Agent] Starting image location reasoning...');
+    const message = this.buildImageLocationMessage(imageBase64, mimeType, visionContext);
+    const events = await this.queryAgent(message);
+    console.log(`[GCP AI Agent] Image location response received with ${events.length} event(s)`);
+    const result = this.parseImageLocationFromEvents(events);
+    console.log(`[GCP AI Agent] Image location candidates: ${result.candidates.length}`);
+    return result;
   }
 
   /**

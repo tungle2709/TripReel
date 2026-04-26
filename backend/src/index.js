@@ -8,6 +8,7 @@ import videoDownloadService from './services/video-download.service.js';
 import gcpAIAgentService from './services/gcp-ai-agent.service.js';
 import googleMapsService from './services/google-maps.service.js';
 import travelPlanService from './services/travel-plan.service.js';
+import visionService from './services/vision.service.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -17,7 +18,7 @@ await database.connect();
 
 // Middleware
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '12mb' }));
 
 async function geocodeAIResult(aiResult) {
   if (!aiResult.is_valid) {
@@ -58,6 +59,8 @@ function formatAnalysisResponse(analysis, options = {}) {
     geocoded: Boolean(options.geocoded),
     _id: analysis._id,
     tiktok_url: analysis.tiktok_url,
+    source_type: analysis.source_type || 'tiktok',
+    source_key: analysis.source_key,
     author: analysis.author,
     caption: analysis.caption,
     timestamp: analysis.timestamp,
@@ -68,6 +71,183 @@ function formatAnalysisResponse(analysis, options = {}) {
     locations: analysis.locations || [],
     geocoded_at: analysis.geocoded_at
   };
+}
+
+function buildVisionContext(landmark) {
+  return {
+    source: landmark.source || 'landmark',
+    description: landmark.description || '',
+    score: Number(landmark.score || 0),
+    low_confidence: Boolean(landmark.lowConfidence),
+    latitude: Number.isFinite(Number(landmark.latitude)) ? Number(landmark.latitude) : undefined,
+    longitude: Number.isFinite(Number(landmark.longitude)) ? Number(landmark.longitude) : undefined,
+    text_hints: landmark.textHints || []
+  };
+}
+
+async function identifyImagePlace({ image, landmark }) {
+  const hasVisionCoordinates = Number.isFinite(Number(landmark.latitude)) &&
+    Number.isFinite(Number(landmark.longitude));
+  const shouldUseAgentFirst = landmark.lowConfidence || landmark.source !== 'landmark' || !hasVisionCoordinates;
+  let agentResult = null;
+  let agentError = null;
+
+  const runAgent = async () => {
+    if (agentResult || agentError) {
+      return agentResult;
+    }
+
+    try {
+      agentResult = await gcpAIAgentService.identifyImageLocation({
+        imageBase64: image.base64,
+        mimeType: image.mimeType,
+        visionContext: buildVisionContext(landmark)
+      });
+      return agentResult;
+    } catch (error) {
+      agentError = error;
+      console.warn(`[API] AI image location fallback failed: ${error.message}`);
+      return null;
+    }
+  };
+
+  if (shouldUseAgentFirst) {
+    const result = await runAgent();
+    if (result?.is_valid && result.candidates?.length) {
+      try {
+        const place = await googleMapsService.identifyPlaceFromAgentCandidates(result.candidates);
+        return {
+          place,
+          resolver: 'ai-agent',
+          agentResult: result
+        };
+      } catch (error) {
+        console.warn(`[API] Google Maps could not validate AI image candidates: ${error.message}`);
+      }
+    }
+  }
+
+  if (hasVisionCoordinates) {
+    try {
+      const place = await googleMapsService.identifyPlaceFromCoordinates({
+        name: landmark.description,
+        latitude: landmark.latitude,
+        longitude: landmark.longitude,
+        textHints: landmark.textHints
+      });
+
+      return {
+        place,
+        resolver: 'cloud-vision',
+        agentResult
+      };
+    } catch (error) {
+      console.warn(`[API] Google Maps could not validate Vision coordinates: ${error.message}`);
+    }
+  } else {
+    try {
+      const place = await googleMapsService.identifyPlaceFromHints({
+        name: landmark.description,
+        textHints: landmark.textHints
+      });
+
+      return {
+        place,
+        resolver: 'vision-web-text',
+        agentResult
+      };
+    } catch (error) {
+      console.warn(`[API] Google Maps could not validate Vision text/web hints: ${error.message}`);
+    }
+  }
+
+  const result = await runAgent();
+  if (result?.is_valid && result.candidates?.length) {
+    const place = await googleMapsService.identifyPlaceFromAgentCandidates(result.candidates);
+    return {
+      place,
+      resolver: 'ai-agent',
+      agentResult: result
+    };
+  }
+
+  const error = new Error(
+    agentError
+      ? `Could not identify the image location. AI agent fallback failed: ${agentError.message}`
+      : 'Could not identify the image location from Vision or AI agent results'
+  );
+  error.code = agentError?.code || 'IMAGE_LOCATION_NOT_IDENTIFIED';
+  error.statusCode = agentError?.statusCode || 422;
+  throw error;
+}
+
+async function analyzeUploadedImage(imageBase64, mimeType) {
+  console.log('[API] Analyzing uploaded image with Cloud Vision...');
+
+  const preparedImage = visionService.normalizeImagePayload(imageBase64, mimeType);
+
+  if (database.isConnected) {
+    const existing = await analysisService.getImageAnalysisByHash(preparedImage.hash);
+    if (existing) {
+      console.log('[API] Returning cached image analysis');
+      return formatAnalysisResponse(existing, { cached: true, geocoded: true });
+    }
+  }
+
+  console.log('[API] Step 1: Detecting landmark with Cloud Vision...');
+  const { image, landmark } = await visionService.detectLandmarkFromBase64(
+    preparedImage.base64,
+    preparedImage.mimeType
+  );
+
+  console.log(`[API] Step 2: Identifying "${landmark.description}" with Google Maps...`);
+  if (landmark.lowConfidence) {
+    console.log(
+      `[API] Vision match confidence is low (${Number(landmark.score || 0).toFixed(3)}); validating with Maps and text/web hints`
+    );
+  }
+
+  const { place, resolver, agentResult } = await identifyImagePlace({ image, landmark });
+
+  const location = {
+    ...place,
+    name: place.name || landmark.description,
+    city: place.city || googleMapsService.inferCityFromAddress(place.formatted_address) || 'Unknown',
+    latitude: Number(place.latitude ?? landmark.latitude),
+    longitude: Number(place.longitude ?? landmark.longitude),
+    mapped: true,
+    notes: `Resolved by ${resolver}. Cloud Vision ${landmark.source === 'landmark' ? 'landmark' : 'web/text'} confidence: ${Math.round(Number(landmark.score || 0) * 100)}%${agentResult?.reason ? `; AI: ${agentResult.reason}` : ''}`
+  };
+
+  if (database.isConnected) {
+    const savedAnalysis = await analysisService.saveImageAnalysis({
+      imageHash: image.hash,
+      mimeType: image.mimeType,
+      sizeBytes: image.sizeBytes,
+      visionResult: landmark,
+      agentResult,
+      resolver,
+      location
+    });
+
+    return formatAnalysisResponse(savedAnalysis, {
+      cached: Boolean(savedAnalysis.cached),
+      geocoded: true
+    });
+  }
+
+  return formatAnalysisResponse({
+    tiktok_url: `vision:${image.hash}`,
+    source_type: 'image',
+    source_key: image.hash,
+    author: 'Google Cloud Vision',
+    caption: `Image location: ${location.name}`,
+    timestamp: new Date(),
+    is_valid: true,
+    reason: 'Identified landmark from uploaded image.',
+    locations: [location],
+    geocoded_at: new Date()
+  }, { cached: false, geocoded: true });
 }
 
 async function analyzeTikTokUrl(tiktokUrl) {
@@ -263,6 +443,24 @@ app.post('/api/analyze-video', async (req, res) => {
       success: false,
       error: error.code || 'INTERNAL_ERROR',
       message: error.message
+    });
+  }
+});
+
+// Uploaded photo -> Cloud Vision landmark -> Google Maps destination -> saved map pin
+app.post('/api/analyze-image', async (req, res) => {
+  try {
+    const { image_base64: imageBase64, mime_type: mimeType } = req.body;
+
+    const result = await analyzeUploadedImage(imageBase64, mimeType);
+    res.json(result);
+  } catch (error) {
+    console.error('[API] Error analyzing image:', error.message);
+
+    res.status(error.statusCode || error.response?.status || 500).json({
+      success: false,
+      error: error.code || error.response?.data?.error?.status || 'IMAGE_ANALYSIS_ERROR',
+      message: error.response?.data?.error?.message || error.message
     });
   }
 });

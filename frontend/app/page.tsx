@@ -6,9 +6,9 @@ import LocationSidebar from "@/components/LocationSidebar";
 import ReviewsPanel from "@/components/ReviewsPanel";
 import Header from "@/components/Header";
 import UrlModal from "@/components/UrlModal";
+import ImageAnalyzeModal from "@/components/ImageAnalyzeModal";
 import TravelPlannerPanel, { TravelPlanData } from "@/components/TravelPlannerPanel";
 import TravelPlannerScreen from "@/components/TravelPlannerScreen";
-import ImageAnalyzeModal from "@/components/ImageAnalyzeModal";
 
 interface Location {
   source?: string;
@@ -30,6 +30,8 @@ interface Location {
 interface AnalysisData {
   success: boolean;
   _id?: string;
+  source_type?: string;
+  source_key?: string;
   author?: string;
   caption?: string;
   cached?: boolean;
@@ -42,6 +44,21 @@ interface AnalysisData {
 }
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api';
+
+async function readApiJson<T>(response: Response): Promise<T> {
+  const raw = await response.text();
+
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    const isHtml = raw.trim().startsWith('<');
+    throw new Error(
+      isHtml
+        ? 'Backend returned an HTML page instead of JSON. Make sure the backend on port 3000 is running the latest code.'
+        : 'Backend returned invalid JSON.'
+    );
+  }
+}
 
 export default function HomePage() {
   const [isProcessing, setIsProcessing] = useState(false);
@@ -84,7 +101,7 @@ export default function HomePage() {
         body: JSON.stringify({ tiktok_url: url }),
       });
 
-      const data: AnalysisData = await res.json();
+      const data: AnalysisData = await readApiJson<AnalysisData>(res);
 
       if (!data.success) {
         const errorMessages: Record<string, string> = {
@@ -126,22 +143,40 @@ export default function HomePage() {
   const handleAnalyzeImage = async (imageBase64: string, mimeType: string) => {
     setIsImageProcessing(true);
     setImageError(null);
+
     try {
       const res = await fetch(`${API_BASE_URL}/analyze-image`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ image_base64: imageBase64, mime_type: mimeType }),
       });
-      const data: AnalysisData = await res.json();
-      if (!data.success) throw new Error(data.message || 'Could not identify location from image.');
+
+      const data: AnalysisData = await readApiJson<AnalysisData>(res);
+
+      if (!data.success) {
+        const errorMessages: Record<string, string> = {
+          NO_LANDMARK_DETECTED: 'No recognizable landmark was detected in this image.',
+          LOW_CONFIDENCE_LANDMARK: 'The landmark match was too uncertain to map.',
+          NO_LANDMARK_LOCATION: 'The image was recognized, but no map coordinates were returned.',
+          UNSUPPORTED_IMAGE_TYPE: 'Please upload a JPG, PNG, or WEBP image.',
+          IMAGE_TOO_LARGE: 'The selected image is too large.',
+          GOOGLE_MAPS_KEY_MISSING: 'Google Maps is not configured on the backend.',
+          VISION_AUTH_ERROR: 'Cloud Vision authentication is not configured on the backend.',
+        };
+        const msg = (data.error && errorMessages[data.error]) || data.message || 'Image analysis failed.';
+        throw new Error(msg);
+      }
+
       setCurrentAnalysis(data);
       setSelectedIndex(null);
       setActiveTravelPlan(null);
       setSelectedPlanStop(null);
       setSelectedPlanDayIndex(null);
+      setShowPlannerScreen(false);
       setActiveTab('locations');
       setShowImageModal(false);
       setImageError(null);
+      loadHistory();
     } catch (err) {
       setImageError(err instanceof Error ? err.message : 'Image analysis failed.');
     } finally {
@@ -251,15 +286,24 @@ export default function HomePage() {
         {!isPlannerActive && (
           <ReviewsPanel
             selectedLocation={selectedLocation}
-            onAnalyzeClick={() => { setError(null); setShowUrlModal(true); }}
-            onImageAnalyzeClick={() => { setImageError(null); setShowImageModal(true); }}
+            onAnalyzeClick={() => {
+              setError(null);
+              setShowUrlModal(true);
+            }}
+            onImageAnalyzeClick={() => {
+              setImageError(null);
+              setShowImageModal(true);
+            }}
           />
         )}
       </div>
 
       <UrlModal
         isOpen={showUrlModal}
-        onClose={() => { setShowUrlModal(false); setError(null); }}
+        onClose={() => {
+          setShowUrlModal(false);
+          setError(null);
+        }}
         onSubmit={handleAnalyze}
         error={error}
         isProcessing={isProcessing}
@@ -267,7 +311,10 @@ export default function HomePage() {
 
       <ImageAnalyzeModal
         isOpen={showImageModal}
-        onClose={() => { setShowImageModal(false); setImageError(null); }}
+        onClose={() => {
+          setShowImageModal(false);
+          setImageError(null);
+        }}
         onSubmit={handleAnalyzeImage}
         error={imageError}
         isProcessing={isImageProcessing}
