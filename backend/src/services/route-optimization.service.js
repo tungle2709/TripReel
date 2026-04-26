@@ -153,8 +153,7 @@ class RouteOptimizationService {
       const durationMinutes = Math.min(Math.max(Number(place.estimated_visit_minutes) || 90, 20), 360);
       const latLng = this.normalizeLatLng(place, `candidate ${place.name}`);
       const label = place.place_id || `candidate-${index}`;
-
-      return {
+      const shipment = {
         displayName: place.name.slice(0, 63),
         pickups: [
           {
@@ -169,9 +168,14 @@ class RouteOptimizationService {
             tags: place.tags || []
           }
         ],
-        penaltyCost: place.priority ? 100000 : 5000,
         label
       };
+
+      if (!place.required) {
+        shipment.penaltyCost = place.priority ? 100000 : 25000;
+      }
+
+      return shipment;
     });
 
     return {
@@ -277,6 +281,100 @@ class RouteOptimizationService {
       request,
       response: response.data,
       plan: this.parseOptimizedPlan(response.data || {}, input, request)
+    };
+  }
+
+  splitCandidatesIntoDays(candidates, days, maxStopsPerDay) {
+    const dayCount = Math.min(Math.max(Number(days) || 1, 1), 7);
+    const limit = Math.min(Math.max(Number(maxStopsPerDay) || 5, 1), 12);
+    const buckets = Array.from({ length: dayCount }, () => []);
+    const selected = candidates.slice(0, dayCount * limit);
+
+    selected.forEach((candidate, index) => {
+      buckets[index % dayCount].push(candidate);
+    });
+
+    return buckets.map((bucket) => bucket.slice(0, limit));
+  }
+
+  async optimizeBalanced(input) {
+    if (!this.projectId || !this.endpoint) {
+      const error = new Error('GCP_PROJECT_ID is required for Route Optimization');
+      error.code = 'GCP_PROJECT_MISSING';
+      error.statusCode = 500;
+      throw error;
+    }
+
+    const buckets = this.splitCandidatesIntoDays(input.candidates, input.days, input.max_stops_per_day);
+    const dailyRequests = [];
+    const dailyResponses = [];
+    const days = [];
+    const skippedLocations = [];
+
+    for (let index = 0; index < buckets.length; index++) {
+      const dayCandidates = buckets[index];
+      const dayIndex = index + 1;
+
+      if (dayCandidates.length === 0) {
+        days.push({
+          day_index: dayIndex,
+          label: `Day ${dayIndex}`,
+          vehicle_label: `day-${dayIndex}`,
+          route_polyline: '',
+          display_start_time: this.displayTime(this.toTimestamp(index, input.day_start_time || DEFAULT_DAY_START)),
+          display_end_time: this.displayTime(this.toTimestamp(index, input.day_end_time || DEFAULT_DAY_END)),
+          total_travel_minutes: 0,
+          total_distance_meters: 0,
+          stops: []
+        });
+        continue;
+      }
+
+      const dayInput = {
+        ...input,
+        days: 1,
+        candidates: dayCandidates
+      };
+      const request = this.buildOptimizeToursRequest(dayInput);
+      const accessToken = await this.getAccessToken();
+      const response = await axios.post(this.endpoint, request, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        timeout: 60000
+      });
+      const parsed = this.parseOptimizedPlan(response.data || {}, dayInput, request);
+      const parsedDay = parsed.days[0] || {
+        day_index: 1,
+        label: 'Day 1',
+        vehicle_label: 'day-1',
+        stops: []
+      };
+
+      days.push({
+        ...parsedDay,
+        day_index: dayIndex,
+        label: `Day ${dayIndex}`,
+        vehicle_label: `day-${dayIndex}`
+      });
+      skippedLocations.push(...parsed.skipped_locations);
+      dailyRequests.push(request);
+      dailyResponses.push(response.data);
+    }
+
+    return {
+      request: {
+        strategy: 'balanced-daily-route-optimization',
+        dailyRequests
+      },
+      response: {
+        dailyResponses
+      },
+      plan: {
+        days,
+        skipped_locations: skippedLocations
+      }
     };
   }
 }

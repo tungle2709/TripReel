@@ -34,6 +34,8 @@ class TravelPlanService {
       budget_level: place.budget_level || '',
       recommendation: place.recommendation || '',
       source_urls: Array.isArray(place.source_urls) ? place.source_urls : [],
+      ai_discovered: Boolean(place.ai_discovered || place.source === 'ai-discovery'),
+      required: place.required !== false && place.source !== 'ai-discovery',
       enrichment_warning: place.enrichment_warning || ''
     };
   }
@@ -87,6 +89,67 @@ class TravelPlanService {
     ));
   }
 
+  sortForPlanning(places) {
+    return [...places].sort((a, b) => {
+      const aScore = (a.required ? 4 : 0) + (a.priority ? 2 : 0) + (a.ai_discovered ? 0 : 1);
+      const bScore = (b.required ? 4 : 0) + (b.priority ? 2 : 0) + (b.ai_discovered ? 0 : 1);
+      return bScore - aScore;
+    });
+  }
+
+  async ensureEnoughDestinations({ candidates, city, days, maxStopsPerDay }) {
+    const targetStopCount = days * maxStopsPerDay;
+    const plannerNotes = [];
+    let plannedCandidates = this.sortForPlanning(candidates);
+
+    if (plannedCandidates.length < targetStopCount) {
+      const needed = targetStopCount - plannedCandidates.length;
+      plannerNotes.push(`AI destination discovery added places because only ${plannedCandidates.length} of ${targetStopCount} requested stops were selected.`);
+
+      const discovered = await travelEnrichmentService.discoverDestinations({
+        city,
+        existingPlaces: plannedCandidates,
+        count: Math.min(needed + 3, 12),
+        days,
+        maxStopsPerDay
+      });
+
+      let mappedDiscovered = await this.normalizePlaces(discovered, city);
+
+      if (mappedDiscovered.length === 0) {
+        plannerNotes.push('AI discovery did not return mappable destinations from the currently deployed agent, so Google Places filled the route gap.');
+        const fallbackPlaces = await googleMapsService.searchPlaces(`top attractions in ${city}`, {
+          city,
+          limit: Math.min(needed + 3, 10)
+        });
+        mappedDiscovered = fallbackPlaces.map((place) => ({
+          ...place,
+          source: 'places-discovery',
+          ai_discovered: false,
+          required: false,
+          priority: false
+        }));
+      }
+
+      plannedCandidates = this.sortForPlanning(this.dedupePlaces([...plannedCandidates, ...mappedDiscovered]));
+    }
+
+    if (plannedCandidates.length > targetStopCount) {
+      plannerNotes.push(`The planner used the top ${targetStopCount} places to match ${days} day(s) at ${maxStopsPerDay} stops per day.`);
+      plannedCandidates = plannedCandidates.slice(0, targetStopCount);
+    }
+
+    if (plannedCandidates.length < targetStopCount) {
+      plannerNotes.push(`Only ${plannedCandidates.length} mapped destinations were available after AI discovery, so the route has fewer stops than requested.`);
+    }
+
+    return {
+      candidates: plannedCandidates,
+      plannerNotes,
+      targetStopCount
+    };
+  }
+
   formatPlanDocument(plan) {
     const doc = typeof plan.toObject === 'function' ? plan.toObject() : plan;
 
@@ -99,6 +162,7 @@ class TravelPlanService {
       candidates: doc.candidates,
       days: doc.days,
       skipped_locations: doc.skipped_locations,
+      planner_notes: doc.planner_notes || [],
       created_at: doc.created_at,
       updated_at: doc.updated_at
     };
@@ -142,8 +206,15 @@ class TravelPlanService {
       throw error;
     }
 
-    const enrichedCandidates = await travelEnrichmentService.enrichPlaces(normalizedCandidates, city);
-    const routeResult = await routeOptimizationService.optimize({
+    const supply = await this.ensureEnoughDestinations({
+      candidates: normalizedCandidates,
+      city,
+      days,
+      maxStopsPerDay
+    });
+
+    const enrichedCandidates = await travelEnrichmentService.enrichPlaces(supply.candidates, city);
+    const routeResult = await routeOptimizationService.optimizeBalanced({
       city,
       days,
       base_place: basePlace,
@@ -166,6 +237,7 @@ class TravelPlanService {
       },
       base_place: basePlace,
       candidates: enrichedCandidates,
+      planner_notes: supply.plannerNotes,
       days: routeResult.plan.days,
       skipped_locations: routeResult.plan.skipped_locations,
       route_optimization_request: routeResult.request,
