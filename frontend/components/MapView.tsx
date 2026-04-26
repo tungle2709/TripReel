@@ -56,6 +56,7 @@ export default function MapView({
   const [isRoutingActive, setIsRoutingActive] = useState(false);
   const [routeInfo, setRouteInfo] = useState<{ distance: string; duration: string } | null>(null);
   const [userLocation, setUserLocation] = useState<google.maps.LatLngLiteral | null>(null);
+  const [locationError, setLocationError] = useState<string | null>(null);
 
   // Initialize map
   useEffect(() => {
@@ -332,10 +333,11 @@ export default function MapView({
 
   // Get user's current location and show on map
   const handleGetUserLocation = async () => {
+    setLocationError(null);
     const result = await getCurrentLocation();
     
     if (!result.success || !result.location) {
-      alert(result.error || 'Failed to get your location');
+      setLocationError(result.error || 'Failed to get your location');
       return;
     }
 
@@ -387,11 +389,20 @@ export default function MapView({
 
     setIsRoutingActive(true);
 
-    const result = await getOptimizedRoute(
+    // Try driving first, fall back to transit for international routes
+    let result = await getOptimizedRoute(
       userLocation,
       destinations,
       google.maps.TravelMode.DRIVING
     );
+
+    if (!result.success) {
+      result = await getOptimizedRoute(
+        userLocation,
+        destinations,
+        google.maps.TravelMode.TRANSIT
+      );
+    }
 
     if (result.success && result.route && directionsRendererRef.current) {
       directionsRendererRef.current.setDirections(result.route);
@@ -400,8 +411,8 @@ export default function MapView({
         duration: result.duration || 'N/A',
       });
     } else {
-      alert(result.error || 'Failed to calculate route');
-      setIsRoutingActive(false);
+      setRouteInfo({ distance: 'No route found', duration: 'Locations may be too far' });
+      setIsRoutingActive(true); // keep the clear button visible
     }
   };
 
@@ -456,7 +467,12 @@ export default function MapView({
 
       {/* Routing Controls */}
       {showDiscoverButton && (
-        <div className="absolute bottom-6 left-6 flex flex-col gap-3">
+        <div className="absolute bottom-6 left-6 flex flex-col gap-2">
+          {locationError && (
+            <div className="bg-red-500 text-white px-4 py-2 rounded-lg text-xs shadow-lg">
+              {locationError}
+            </div>
+          )}
           {!userLocation ? (
             <button
               onClick={handleGetUserLocation}
