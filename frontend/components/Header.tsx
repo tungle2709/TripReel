@@ -6,9 +6,10 @@ interface HeaderProps {
   onAnalyze: (url: string) => void;
   isProcessing: boolean;
   error: string | null;
+  onImageAnalyzeClick?: () => void;
 }
 
-export default function Header({ onAnalyze, isProcessing, error }: HeaderProps) {
+export default function Header({ onAnalyze, isProcessing, error, onImageAnalyzeClick }: HeaderProps) {
   const [url, setUrl] = useState("");
 
   const handleSubmit = () => {
@@ -46,6 +47,18 @@ export default function Header({ onAnalyze, isProcessing, error }: HeaderProps) 
           }`}
           disabled={isProcessing}
         />
+        {onImageAnalyzeClick && (
+          <button
+            onClick={onImageAnalyzeClick}
+            disabled={isProcessing}
+            title="Identify location from image"
+            className="px-3.5 py-2.5 border border-gray-300 rounded text-gray-600 hover:bg-gray-50 hover:border-blue-400 disabled:opacity-50 transition"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+          </button>
+        )}
         <button
           onClick={handleSubmit}
           disabled={isProcessing || !url.trim()}
