@@ -8,6 +8,7 @@ import Header from "@/components/Header";
 import UrlModal from "@/components/UrlModal";
 import TravelPlannerPanel, { TravelPlanData } from "@/components/TravelPlannerPanel";
 import TravelPlannerScreen from "@/components/TravelPlannerScreen";
+import ImageAnalyzeModal from "@/components/ImageAnalyzeModal";
 
 interface Location {
   source?: string;
@@ -54,6 +55,9 @@ export default function HomePage() {
   const [selectedPlanDayIndex, setSelectedPlanDayIndex] = useState<number | null>(null);
   const [showPlannerScreen, setShowPlannerScreen] = useState(false);
   const [showUrlModal, setShowUrlModal] = useState(false);
+  const [showImageModal, setShowImageModal] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [isImageProcessing, setIsImageProcessing] = useState(false);
 
   useEffect(() => {
     loadHistory();
@@ -117,6 +121,32 @@ export default function HomePage() {
     setSelectedPlanStop(null);
     setSelectedPlanDayIndex(null);
     setShowPlannerScreen(false);
+  };
+
+  const handleAnalyzeImage = async (imageBase64: string, mimeType: string) => {
+    setIsImageProcessing(true);
+    setImageError(null);
+    try {
+      const res = await fetch(`${API_BASE_URL}/analyze-image`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image_base64: imageBase64, mime_type: mimeType }),
+      });
+      const data: AnalysisData = await res.json();
+      if (!data.success) throw new Error(data.message || 'Could not identify location from image.');
+      setCurrentAnalysis(data);
+      setSelectedIndex(null);
+      setActiveTravelPlan(null);
+      setSelectedPlanStop(null);
+      setSelectedPlanDayIndex(null);
+      setActiveTab('locations');
+      setShowImageModal(false);
+      setImageError(null);
+    } catch (err) {
+      setImageError(err instanceof Error ? err.message : 'Image analysis failed.');
+    } finally {
+      setIsImageProcessing(false);
+    }
   };
 
   const handlePlanStopClick = useCallback((dayIndex: number, stopIndex: number) => {
@@ -221,23 +251,26 @@ export default function HomePage() {
         {!isPlannerActive && (
           <ReviewsPanel
             selectedLocation={selectedLocation}
-            onAnalyzeClick={() => {
-              setError(null);
-              setShowUrlModal(true);
-            }}
+            onAnalyzeClick={() => { setError(null); setShowUrlModal(true); }}
+            onImageAnalyzeClick={() => { setImageError(null); setShowImageModal(true); }}
           />
         )}
       </div>
 
       <UrlModal
         isOpen={showUrlModal}
-        onClose={() => {
-          setShowUrlModal(false);
-          setError(null);
-        }}
+        onClose={() => { setShowUrlModal(false); setError(null); }}
         onSubmit={handleAnalyze}
         error={error}
         isProcessing={isProcessing}
+      />
+
+      <ImageAnalyzeModal
+        isOpen={showImageModal}
+        onClose={() => { setShowImageModal(false); setImageError(null); }}
+        onSubmit={handleAnalyzeImage}
+        error={imageError}
+        isProcessing={isImageProcessing}
       />
     </div>
   );

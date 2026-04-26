@@ -164,11 +164,36 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
+    // POST /api/analyze-image (Google Vision mock)
+    if (req.method === 'POST' && url === '/api/analyze-image') {
+        console.log('[mock] analyze-image received');
+        await new Promise(r => setTimeout(r, 2000));
+        send(res, 200, {
+            success: true,
+            source: 'vision',
+            author: 'Google Vision',
+            caption: 'Landmark identified from uploaded image',
+            is_valid: true,
+            locations: [
+                {
+                    name: 'Eiffel Tower',
+                    city: 'Paris',
+                    latitude: 48.8584,
+                    longitude: 2.2945,
+                    formatted_address: 'Champ de Mars, 5 Av. Anatole France, 75007 Paris, France',
+                    mapped: true,
+                },
+            ],
+            created_at: new Date().toISOString(),
+        });
+        return;
+    }
+
     send(res, 404, { success: false, error: 'NOT_FOUND', message: 'Route not found' });
 });
 
 server.listen(3001, () => {
-    console.log('🚀 Mock API server running at http://localhost:3001');
+});
     console.log('   POST /api/analyze-video  — returns mock Paris locations (2s delay)');
     console.log('   GET  /api/analyses       — returns 2 mock history entries');
 });
