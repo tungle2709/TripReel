@@ -1,5 +1,5 @@
 /**
- * Routing utilities for Google Maps Directions API.
+ * Routing utilities for Google Maps Directions API
  */
 
 export interface RouteOptions {
@@ -17,7 +17,12 @@ export interface RouteResult {
   error?: string;
 }
 
-export async function getDirections(options: RouteOptions): Promise<RouteResult> {
+/**
+ * Get directions from origin to destination using Google Maps Directions API
+ */
+export async function getDirections(
+  options: RouteOptions
+): Promise<RouteResult> {
   return new Promise((resolve) => {
     if (typeof google === 'undefined' || !google.maps) {
       resolve({
@@ -57,6 +62,9 @@ export async function getDirections(options: RouteOptions): Promise<RouteResult>
   });
 }
 
+/**
+ * Get user's current location using browser geolocation API
+ */
 export async function getCurrentLocation(): Promise<{
   success: boolean;
   location?: google.maps.LatLngLiteral;
@@ -83,7 +91,7 @@ export async function getCurrentLocation(): Promise<{
       },
       (error) => {
         let errorMessage = 'Unable to retrieve your location';
-
+        
         switch (error.code) {
           case error.PERMISSION_DENIED:
             errorMessage = 'Location permission denied';
@@ -110,6 +118,9 @@ export async function getCurrentLocation(): Promise<{
   });
 }
 
+/**
+ * Calculate optimized route through multiple destinations
+ */
 export async function getOptimizedRoute(
   origin: google.maps.LatLngLiteral | string,
   destinations: google.maps.LatLngLiteral[],
@@ -122,6 +133,7 @@ export async function getOptimizedRoute(
     };
   }
 
+  // If only one destination, route directly
   if (destinations.length === 1) {
     return getDirections({
       origin,
@@ -130,6 +142,7 @@ export async function getOptimizedRoute(
     });
   }
 
+  // For multiple destinations, use waypoints
   const waypoints: google.maps.DirectionsWaypoint[] = destinations
     .slice(0, -1)
     .map((location) => ({

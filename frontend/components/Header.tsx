@@ -9,7 +9,7 @@ export default function Header() {
         </svg>
       </div>
       <div>
-        <h1 className="text-white text-base font-semibold leading-tight tracking-wide">TikTok Travel Analyzer</h1>
+        <h1 className="text-white text-base font-semibold leading-tight tracking-wide">TripReel</h1>
         <p className="text-white/40 text-xs">Discover locations from travel videos</p>
       </div>
     </div>
