@@ -6,6 +6,7 @@ import LocationSidebar from "@/components/LocationSidebar";
 import ReviewsPanel from "@/components/ReviewsPanel";
 import Header from "@/components/Header";
 import UrlModal from "@/components/UrlModal";
+import VoiceAssistant from "@/components/VoiceAssistant";
 import TravelPlannerPanel, { TravelPlanData } from "@/components/TravelPlannerPanel";
 import TravelPlannerScreen from "@/components/TravelPlannerScreen";
 
@@ -253,6 +254,9 @@ export default function HomePage() {
         error={error}
         isProcessing={isProcessing}
       />
+
+      {/* Voice Assistant */}
+      <VoiceAssistant selectedLocation={selectedLocation} />
     </div>
   );
 }
