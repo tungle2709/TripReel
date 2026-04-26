@@ -450,7 +450,7 @@ export default function MapView({
             px-6 py-3.5 rounded-lg text-sm font-semibold shadow-lg hover:shadow-xl 
             hover:-translate-y-0.5 transition-all duration-300"
         >
-          🗺️ Discover Neighbourhood
+          Discover Neighbourhood
         </button>
       )}
 
@@ -464,7 +464,7 @@ export default function MapView({
                 shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all duration-300 
                 flex items-center gap-2"
             >
-              📍 Get My Location
+              Get My Location
             </button>
           ) : !isRoutingActive ? (
             <button
@@ -473,7 +473,7 @@ export default function MapView({
                 rounded-lg text-sm font-semibold shadow-lg hover:shadow-xl 
                 hover:-translate-y-0.5 transition-all duration-300 flex items-center gap-2"
             >
-              🚗 Route to Destinations
+              Route to Destinations
             </button>
           ) : (
             <div className="flex flex-col gap-2">
